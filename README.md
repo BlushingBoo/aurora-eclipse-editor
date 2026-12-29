@@ -1,4 +1,4 @@
-# Aurora-eclipse-webedit
+# aurora-eclipse-editor
 
 Web editor for Aurora Eclipse charts, for phones, tablets and desktops. It opens and saves the same `.gz` charts as the desktop editor, [MMW4A](https://github.com/mUsman2003/MikuMikuWorld), and they play on [sonolus-esm-engine](https://github.com/NonSpicyBurrito/sonolus-esm-engine).
 
