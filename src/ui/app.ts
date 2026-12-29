@@ -15,6 +15,7 @@ import { TimelineView } from '../timeline/view'
 import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
+import { SongEditor } from './songEditor'
 
 const tl = (n: string) => `${RES}textures/timeline/${n}.png`
 const skin = (n: string) => `${RES}textures/timeline/${settings.noteskin}/${n}.png`
@@ -566,6 +567,16 @@ export class App {
         if (this.root.className === 'bottom') this.root.append(el)
         this.renderPanel(true)
     }
+    /** Opens the page for timing and cutting the song. */
+    openSong(tab: 'timing' | 'cut') {
+        if (!this.audio.music) return void this.openMusic().then(() => this.audio.music && this.openSong(tab))
+        this.pause()
+        this.closePanel()
+        this.input.cancel()
+        void this.audio.unlock()
+        this.songEditor ??= new SongEditor(this, tab, () => (this.songEditor = undefined))
+    }
+    private songEditor?: SongEditor
     togglePanel(id: PanelId) {
         if (this.sheet?.id === id) this.closePanel()
         else this.openPanel(id)
@@ -937,6 +948,7 @@ export class App {
         this.session.musicName = name
         this.session.originalId = original?.id
         this.session.originalName = original?.name
+        this.session.originalShift = undefined
         this.session.cut = undefined
         this.editor.emit('file')
     }
@@ -947,14 +959,22 @@ export class App {
         this.view.invalidate()
         this.refreshBar()
     }
-    replaceSong(f: Blob, name: string) {
-        const { musicId, musicName, originalId, originalName } = this.session
-        return this.attachSong(f, name, { id: originalId ?? musicId, name: originalName ?? musicName })
+    /** `shift` is how much later the new file starts in the old one, in ms, when the notes should follow. */
+    async replaceSong(f: Blob, name: string, shift = 0) {
+        const { musicId, musicName, originalId, originalName, originalShift } = this.session
+        await this.attachSong(f, name, { id: originalId ?? musicId, name: originalName ?? musicName })
+        this.session.originalShift = (originalShift ?? 0) + shift
+        this.shiftMusic(shift)
+    }
+    private shiftMusic(ms: number) {
+        if (ms) this.editor.edit('Music offset', (d) => (d.musicOffset = +(d.musicOffset + ms).toFixed(3)))
     }
     async restoreSong() {
-        const { originalId, originalName } = this.session
+        const { originalId, originalName, originalShift } = this.session
         const f = originalId && (await library.music(originalId))
-        if (f) await this.attachSong(f, originalName ?? 'song')
+        if (!f) return
+        await this.attachSong(f, originalName ?? 'song')
+        this.shiftMusic(-(originalShift ?? 0))
     }
     setBackground(where: 'preview' | 'timeline', f: File) {
         const url = URL.createObjectURL(f)

@@ -15,6 +15,8 @@ export interface Session extends SavedFile {
     originalId?: string
     originalName?: string
     cut?: [number, number]
+    /** How far the cut moved the music offset, in ms. */
+    originalShift?: number
 }
 export interface Preset {
     id: string

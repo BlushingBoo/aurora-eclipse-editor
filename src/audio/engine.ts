@@ -48,8 +48,8 @@ export class AudioEngine {
     playing = false
     rate = 1
     private samples = new Map<string, AudioBuffer>()
-    private master = this.ctx.createGain()
-    private musicGain = this.ctx.createGain()
+    readonly master = this.ctx.createGain()
+    readonly musicGain = this.ctx.createGain()
     private seGain = this.ctx.createGain()
     private clickGain = this.ctx.createGain()
     private source?: AudioBufferSourceNode

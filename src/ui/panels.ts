@@ -1,12 +1,11 @@
 import { colorField } from './color'
-import { cutToMp3, PREVIEW_FADE } from '../audio/cut'
 import { clipRange } from '../editor/clip'
 import { item, num } from '../model/entities'
 import { checks, stats, suggestedLife } from '../model/stats'
 import { Bpm, Hider, isGrouped, Note, Obj, ofKind, SpeedChange, TimeSig, TimeSkip, Waypoint } from '../model/types'
 import { writeLevel } from '../model/write'
 import { LANGUAGES, loadLanguage, t } from '../i18n'
-import { download, library } from '../store/library'
+import { library } from '../store/library'
 import { defaultColors, Settings, settings } from '../store/settings'
 import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
@@ -15,7 +14,7 @@ import { exportPanel } from './exportPanel'
 
 export type PanelId =
     | 'menu' | 'chart' | 'properties' | 'layers' | 'moveLayer' | 'waypoints' | 'presets' | 'stats' | 'comments'
-    | 'settings' | 'preview' | 'cutter' | 'files' | 'export' | 'bpm' | 'playback'
+    | 'settings' | 'preview' | 'files' | 'export' | 'bpm' | 'playback'
 
 export interface Panel {
     title: () => string
@@ -207,136 +206,6 @@ const composedValue = (app: App, o: Obj) => {
     return o.kind === 'hider' ? Math.round(num(e, 'opacity', 1) * 100) + '%' : String(num(e, o.kind === 'speed' ? '#TIMESCALE' : 'skip', 0))
 }
 
-// ---- song cutter ------------------------------------------------------------
-
-const cutter = (app: App): Node[] => {
-    const { audio } = app
-    const { music } = audio
-    if (!music) return [hint(t('web_no_music')), button(t('web_open_music'), () => void app.openMusic(), 'primary')]
-    const cut = (app.session.cut ??= [0, Math.min(20, music.duration)])
-    cut[1] = Math.min(cut[1], music.duration)
-    const canvas = h('canvas')
-    const wave = h('div', { className: 'wave' }, canvas)
-    let playing: ReturnType<typeof audio.audition> | undefined
-    const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`
-    const from = h('input', { type: 'text', inputMode: 'decimal' })
-    const to = h('input', { type: 'text', inputMode: 'decimal' })
-    const length = h('output')
-    const parse = (s: string) => s.split(':').reduce((sum, x) => sum * 60 + parseFloat(x || '0'), 0)
-    const peaks = app.view.peaks ?? audio.peaks()!
-
-    const draw = () => {
-        from.value = clock(cut[0])
-        to.value = clock(cut[1])
-        length.textContent = (cut[1] - cut[0]).toFixed(2) + ' s'
-        const w = (canvas.width = wave.clientWidth * devicePixelRatio)
-        const hh = (canvas.height = wave.clientHeight * devicePixelRatio)
-        const c = canvas.getContext('2d')!
-        const x = (s: number) => (s / music.duration) * w
-        for (let i = 0; i < w; i++) {
-            const a = Math.floor((i / w) * peaks.data.length)
-            const b = Math.max(a + 1, Math.floor(((i + 1) / w) * peaks.data.length))
-            let p = 0
-            for (let j = a; j < b; j++) p = Math.max(p, peaks.data[j])
-            const s = (i / w) * music.duration
-            c.fillStyle = s >= cut[0] && s <= cut[1] ? '#4a94ff' : '#4b5284'
-            c.fillRect(i, (hh * (1 - p)) / 2, 1, Math.max(1, hh * p))
-        }
-        c.fillStyle = '#ffe14d'
-        for (const s of cut) c.fillRect(x(s) - 2 * devicePixelRatio, 0, 4 * devicePixelRatio, hh)
-        if (playing) {
-            c.fillStyle = '#ff5d5d'
-            c.fillRect(x(playing.position()), 0, 2 * devicePixelRatio, hh)
-            requestAnimationFrame(draw)
-        }
-    }
-    const set = (a: number, b: number) => {
-        a = Math.min(Math.max(0, a), music.duration - 1)
-        cut[0] = a
-        cut[1] = Math.min(music.duration, Math.max(a + 1, b))
-        app.touchSession()
-        if (!playing) draw()
-    }
-    let grab: 'a' | 'b' | 'all' | undefined
-    let grabAt = 0
-    wave.onpointerdown = (e) => {
-        wave.setPointerCapture(e.pointerId)
-        const s = (e.offsetX / wave.clientWidth) * music.duration
-        const near = (24 / wave.clientWidth) * music.duration
-        const [da, db] = [Math.abs(s - cut[0]), Math.abs(s - cut[1])]
-        grab = Math.min(da, db) < near ? (da < db ? 'a' : 'b') : 'all'
-        const len = cut[1] - cut[0]
-        // Tapping elsewhere brings the whole selection there
-        if (grab === 'all' && (s < cut[0] || s > cut[1])) set(Math.min(s, music.duration - len), Math.min(s, music.duration - len) + len)
-        grabAt = s - cut[0]
-    }
-    wave.onpointermove = (e) => {
-        if (!grab) return
-        const s = (e.offsetX / wave.clientWidth) * music.duration
-        const len = cut[1] - cut[0]
-        if (grab === 'a') set(Math.min(s, cut[1] - 1), cut[1])
-        else if (grab === 'b') set(cut[0], s)
-        else {
-            const a = Math.min(music.duration - len, Math.max(0, s - grabAt))
-            set(a, a + len)
-        }
-    }
-    wave.onpointerup = wave.onpointercancel = () => (grab = undefined)
-    from.onchange = () => set(parse(from.value) || 0, cut[1])
-    to.onchange = () => set(cut[0], parse(to.value) || cut[1])
-
-    const listen = button(t('web_listen'), () => {
-        if (playing) return playing.stop()
-        app.pause()
-        void audio.unlock().then(() => {
-            playing = audio.audition(cut[0], cut[1], PREVIEW_FADE, () => {
-                playing = undefined
-                listen.textContent = t('web_listen')
-                draw()
-            })
-            listen.textContent = t('stop')
-            draw()
-        })
-    })
-    app.onPanelClose(() => playing?.stop())
-
-    const progress = h('progress', { max: 1, value: 0, hidden: true })
-    const run = async (fade: number, done: (b: Blob) => void | Promise<void>) => {
-        progress.hidden = false
-        for (const b of actions.querySelectorAll('button')) b.disabled = true
-        try {
-            await done(await cutToMp3(music, cut[0], cut[1], fade, settings.mp3Kbps, (p) => (progress.value = p)))
-        } catch (e) {
-            toast(String((e as Error).message), true)
-        }
-        progress.hidden = true
-        for (const b of actions.querySelectorAll('button')) b.disabled = false
-    }
-    const base = (app.session.musicName ?? 'song').replace(/\.\w+$/, '')
-    const actions = h(
-        'div',
-        { className: 'list', style: 'gap:8px' },
-        listen,
-        button(t('web_download_preview'), () => void run(PREVIEW_FADE, (b) => download(b, `${base} (preview).mp3`)), 'primary'),
-        hint(t('web_fades')),
-        button(t('web_use_cut'), () => {
-            void ask(t('web_use_cut_ask'), t('web_replace'), t('cancel')).then((ok) => (ok ? run(0, (b) => app.replaceSong(b, `${base} (cut).mp3`)) : undefined))
-        }),
-        app.session.originalId ? button(t('web_original_song'), () => void app.restoreSong()) : false,
-    )
-    requestAnimationFrame(draw)
-    return [
-        hint(t('web_cut_hint')),
-        wave,
-        field(t('web_from'), from),
-        field(t('web_to'), to),
-        field(t('web_length'), length),
-        field(t('web_preview_audio_hint'), select([128, 160, 192, 256, 320].map((k) => [k, k + ' kbps'] as const), settings.mp3Kbps, setting('mp3Kbps'))),
-        progress,
-        actions,
-    ]
-}
-
 // ---- all panels -------------------------------------------------------------
 
 export const PANELS: Record<PanelId, Panel> = {
@@ -351,7 +220,7 @@ export const PANELS: Record<PanelId, Panel> = {
                     button(t('web_save_chart'), () => void app.saveChart(), 'primary'),
                     button(t('web_open_music'), () => void app.openMusic()),
                     tile('files', t('open_recent')),
-                    tile('cutter', t('web_cutter'))),
+                    button(t('web_song_editor'), () => app.openSong('timing')), button(t('web_cutter'), () => app.openSong('cut'))),
                 h('div', { className: 'tiles' },
                     tile('chart', t('chart_properties')),
                     tile('properties', t('note_properties')),
@@ -384,7 +253,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 heading(t('audio')),
                 field(t('music_file'), button(session.musicName ?? t('web_open_music'), () => void app.openMusic())),
                 field(t('music_offset') + ' (ms)', number(editor.score.musicOffset, (v) => editor.edit('Music offset', (d) => (d.musicOffset = v)))),
-                button(t('web_cutter'), () => app.openPanel('cutter')),
+                h('div', { className: 'row' }, button(t('web_song_editor'), () => app.openSong('timing')), button(t('web_cutter'), () => app.openSong('cut'))),
             ]
         },
     },
@@ -614,7 +483,6 @@ export const PANELS: Record<PanelId, Panel> = {
             ]
         },
     },
-    cutter: { title: () => t('web_cutter'), refresh: ['file'], body: cutter },
     files: {
         title: () => t('open_recent'),
         body: (app) => {

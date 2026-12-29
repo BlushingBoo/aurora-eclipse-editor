@@ -25,6 +25,7 @@ npm run build    # type check, then a static site in dist/
 | `src/editor` | Undoable edits, modifiers, clipboard, selection |
 | `src/timeline` | Drawing the lane field, mouse and touch input |
 | `src/audio` | Playback, hit sounds, MP3 cutter |
+| `src/timing` | Timing editor: tempo sections, spectrogram, tempo detection |
 | `src/preview` | Bowl preview, video export |
 | `src/ui` | Layout, fan-out buttons, panels, keyboard |
 | `src/i18n` | `*.json` comes from MMW4A (`scripts/import-desktop-strings.mjs`), `web.ts` holds the web-only strings |
@@ -46,4 +47,4 @@ The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up an
 
 The code is MIT licensed, see [LICENSE](LICENSE). The images and sounds in `public/res` come from MMW4A releases and are not covered by it.
 
-Full license texts are in [THIRD_PARTY.md](THIRD_PARTY.md). The save format and sublayer baking are translated from MMW4A (MIT, © 2022 Crash5b and contributors). The preview follows sonolus-esm-engine (MIT, © 2026 NonSpicyBurrito). MP3 encoding uses [lamejs](https://github.com/shijinyu/lamejs) (LGPL-3.0), MP4 files are written by [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT).
+Full license texts are in [THIRD_PARTY.md](THIRD_PARTY.md). The save format and sublayer baking are translated from MMW4A (MIT, © 2022 Crash5b and contributors). The timing editor follows [Next SEKAI Editor](https://github.com/qwewqa/next-sekai-editor-experiments) (MIT, © 2025 NonSpicyBurrito and contributors). The preview follows sonolus-esm-engine (MIT, © 2026 NonSpicyBurrito). MP3 encoding uses [lamejs](https://github.com/shijinyu/lamejs) (LGPL-3.0), MP4 files are written by [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT).
