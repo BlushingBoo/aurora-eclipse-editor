@@ -1,3 +1,4 @@
+import { colorField } from './color'
 import { cutToMp3, PREVIEW_FADE } from '../audio/cut'
 import { clipRange } from '../editor/clip'
 import { item, num } from '../model/entities'
@@ -565,7 +566,8 @@ export const PANELS: Record<PanelId, Panel> = {
             check(t('draw_background'), settings.pvBackground, setting('pvBackground')),
             field(t('background_image'), button(t('web_choose_file'), () => void pickFile('image/*').then((f) => f && app.setBackground('preview', f)))),
             field(t('web_blur'), slider(settings.pvBlur, 0, 1, 0.05, setting('pvBlur'), percent)),
-            field(t('web_mask'), h('div', { className: 'ranged', style: 'grid-template-columns:40px 1fr' }, colorInput(settings.pvMask, setting('pvMask')), slider(settings.pvMaskAlpha, 0, 1, 0.05, setting('pvMaskAlpha'), percent))),
+            colorField(t('web_mask'), settings.pvMask, setting('pvMask')),
+            field(t('opacity'), slider(settings.pvMaskAlpha, 0, 1, 0.05, setting('pvMaskAlpha'), percent)),
             heading(t('web_particles')),
             field(t('web_particles'), slider(settings.pvParticleSize, 0.25, 2, 0.05, setting('pvParticleSize'))),
             field(t('web_balls'), slider(settings.pvBallSize, 0.25, 2, 0.05, setting('pvBallSize'))),
@@ -576,7 +578,7 @@ export const PANELS: Record<PanelId, Panel> = {
         title: () => t('settings'),
         body: (app) => {
             const colors: [keyof typeof defaultColors, string][] = [
-                ['lane', t('lane')], ['sublane', t('web_sublanes')], ['mainLane', t('lane') + ' 2'], ['side1', t('speed_changes') + ' 1'], ['side2', t('speed_changes') + ' 2'],
+                ['mainLane', t('web_main_lanes')], ['lane', t('lane')], ['sublane', t('web_sublanes')], ['side1', t('speed_changes') + ' 1'], ['side2', t('speed_changes') + ' 2'],
                 ['beat', t('beat')], ['divider', t('select_divider_color')], ['waveform', t('draw_waveform')],
             ]
             return [
@@ -604,7 +606,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('lanes_opacity'), slider(settings.laneOpacity, 0, 1, 0.05, setting('laneOpacity'), percent)),
                 field(t('waveform_opacity'), slider(settings.waveformOpacity, 0, 1, 0.05, setting('waveformOpacity'), percent)),
                 heading(t('custom_color')),
-                ...colors.map(([k, label]) => field(label, colorInput(settings.colors[k], (v) => setting('colors')({ ...settings.colors, [k]: v })))),
+                ...colors.map(([k, label]) => colorField(label, settings.colors[k], (v) => setting('colors')({ ...settings.colors, [k]: v }))),
                 button(t('web_reset'), () => (setting('colors')({ ...defaultColors }), app.openPanel('settings'))),
                 heading(t('advanced')),
                 field(t('web_density'), number(settings.density, (v) => setting('density')(Math.round(v)), { min: 1, max: 1000, step: 1 })),
@@ -653,9 +655,4 @@ export const PANELS: Record<PanelId, Panel> = {
             ]
         },
     },
-}
-const colorInput = (value: string, set: (v: string) => void) => {
-    const i = h('input', { type: 'color', value })
-    i.oninput = () => set(i.value)
-    return i
 }

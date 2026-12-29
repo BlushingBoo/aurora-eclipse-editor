@@ -22,13 +22,28 @@ export interface FanOptions {
     choose: (id: string) => void
     /** The button was tapped without sliding. Return true when that was handled. */
     tap?: () => boolean
+    /** The finger rests on the button with no choice under it. */
+    hold?: (on: boolean) => void
+    /** Something was done while holding, so letting go should not pin the fan. */
+    used?: () => boolean
     side: 'left' | 'right'
 }
 
 const ORB = 50
-const GAP = 58
-const FIRST = 92
+const GAP = 60
+const FIRST = 84
 const REACH = 40
+const CROSS = 58
+
+/** Pictures stay loaded, so a fan never opens with empty orbs. */
+const kept = new Map<string, HTMLImageElement>()
+const keep = (src: string) => {
+    if (kept.has(src)) return
+    const i = new Image()
+    i.src = src
+    kept.set(src, i)
+    void i.decode().catch(() => kept.delete(src))
+}
 
 let openFan: Fan | undefined
 export const closeFans = () => openFan?.close()
@@ -46,6 +61,8 @@ export class Fan {
     private pressed = 0
     private current?: string
     private moved = false
+    /** Middle of a cross that opened around its button. */
+    private centered?: { x: number; y: number }
 
     constructor(private o: FanOptions) {
         this.el = h('button', { type: 'button', className: 'fan-btn' })
@@ -67,6 +84,9 @@ export class Fan {
             }
         })
     }
+    preload() {
+        for (const c of this.o.rows().flat()) if (c.img) keep(c.img)
+    }
     refresh() {
         this.el.replaceChildren(h('span', { className: 'face' }, this.o.face()), h('span', { className: 'cap' }, this.o.label()))
         this.el.setAttribute('aria-label', this.o.label())
@@ -82,20 +102,24 @@ export class Fan {
         this.pressed = performance.now()
         this.moved = false
         this.open()
+        this.o.hold?.(true)
     }
     private move(e: PointerEvent) {
         if (e.pointerId !== this.pointer) return
         const [dx, dy] = [e.clientX - this.origin.x, e.clientY - this.origin.y]
         if (Math.hypot(dx, dy) < 3 && !this.moved) return
         if (Math.hypot(dx, dy) > 14) this.moved = true
-        this.hover(this.find(e.clientX, e.clientY, dx, dy))
+        this.hover(this.find(e.clientX, e.clientY))
     }
-    private find(x: number, y: number, dx: number, dy: number) {
-        if (this.o.cross && this.pointer !== undefined) {
-            // Near a screen edge the pad shifts inwards, so an orb can end up under the finger
-            const under = this.moved && this.orbs.find((o) => Math.hypot(o.x - x, o.y - y) < 14)
-            if (under) return under.choice.id
-            if (Math.hypot(dx, dy) < 18) return
+    private find(x: number, y: number) {
+        if (this.centered) {
+            // Judged from the middle of the pad. A press is rarely right in the middle, so
+            // that offset fades in with the slide instead of picking a side by itself
+            const moved = Math.hypot(x - this.origin.x, y - this.origin.y)
+            const off = Math.max(0, 1 - moved / 90)
+            const dx = x - this.centered.x - (this.origin.x - this.centered.x) * off
+            const dy = y - this.centered.y - (this.origin.y - this.centered.y) * off
+            if (Math.hypot(dx, dy) < 22) return
             return this.orbs[Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 0 : 2) : dx < 0 ? 1 : 3].choice.id
         }
         let best: string | undefined
@@ -111,6 +135,7 @@ export class Fan {
         this.current = id
         for (const orb of this.orbs) orb.el.classList.toggle('on', orb.choice.id === id)
         this.o.hover?.(id)
+        this.o.hold?.(!id)
     }
     private up(e: PointerEvent) {
         if (e.pointerId !== this.pointer) return
@@ -119,7 +144,7 @@ export class Fan {
         if (id) {
             this.close()
             this.o.choose(id)
-        } else if (!this.moved && performance.now() - this.pressed < 400) {
+        } else if (!this.moved && performance.now() - this.pressed < 400 && !this.o.used?.()) {
             if (this.o.tap?.()) this.close()
             else this.pin()
         } else this.close()
@@ -127,6 +152,7 @@ export class Fan {
     /** Leaves the fan open for tapping. */
     private pin() {
         const layer = this.layer!
+        this.o.hold?.(false)
         layer.classList.add('pinned')
         layer.addEventListener('pointerdown', (e) => {
             if (e.target === layer) this.close()
@@ -159,7 +185,7 @@ export class Fan {
             const el = h(
                 'button',
                 { type: 'button', className: 'orb', disabled: !!choice.disabled, style: `left:${x}px;top:${y}px;${choice.color ? `--orb:${choice.color}` : ''}` },
-                h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false }) : (choice.text ?? '')),
+                h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false, decoding: 'sync' }) : (choice.text ?? '')),
                 h('span', { className: 'cap' }, choice.label),
             )
             this.layer!.append(el)
@@ -177,6 +203,7 @@ export class Fan {
         this.el.classList.remove('open')
         if (openFan === this) openFan = undefined
         this.o.hover?.(undefined)
+        this.o.hold?.(false)
     }
 
     private center() {
@@ -185,10 +212,13 @@ export class Fan {
     }
     private crossSpots(): [number, number][] {
         const c = this.center()
-        const r = 66
-        const x = Math.min(innerWidth - r - ORB / 2 - 6, Math.max(r + ORB / 2 + 6, c.x))
-        const y = Math.min(innerHeight - r - ORB / 2 - 12, Math.max(r + ORB / 2 + 6, c.y))
-        return [[x, y - r], [x - r, y], [x, y + r], [x + r, y]]
+        const pad = CROSS + ORB / 2 + 6
+        const y = Math.min(innerHeight - pad, Math.max(pad, c.y))
+        const fits = c.x >= pad && c.x <= innerWidth - pad && Math.abs(y - c.y) < 20
+        this.centered = fits ? { x: c.x, y } : undefined
+        // At the edge of the screen the cross opens beside the button, never under the finger
+        const x = fits ? c.x : c.x + (this.o.side === 'left' ? 1 : -1) * (this.el.offsetWidth / 2 + pad)
+        return [[x, y - CROSS], [x - CROSS, y], [x, y + CROSS], [x + CROSS, y]]
     }
     /** On a phone held sideways full arcs do not fit, so the choices bow out in short columns. */
     private columnSpots(count: number): [number, number][] {
@@ -210,17 +240,27 @@ export class Fan {
         if (innerHeight < 480 && rows.flat().length > 5) return this.columnSpots(rows.flat().length)
         const low = c.y > innerHeight * 0.62
         const sign = this.o.side === 'left' ? 1 : -1
-        // Corner buttons sweep a quarter, buttons halfway up the side sweep wider
-        const [a0, a1] = low ? [4, 92] : c.y < innerHeight * 0.3 ? [-80, 25] : [-62, 62]
+        // Corner buttons sweep a quarter, and further the closer they are to the middle
+        const edge = sign > 0 ? c.x : innerWidth - c.x
+        const inward = Math.min(1, edge / (innerWidth / 2))
+        const [a0, most] = low ? [4, 162] : c.y < innerHeight * 0.3 ? [-80, 25] : [-62, 62]
+        const aim = low ? 48 + 42 * inward : 0
         const out: [number, number][] = []
         const placed: [number, number][][] = []
         let radius = FIRST
         for (const row of rows) {
-            const span = ((a1 - a0) * Math.PI) / 180
-            radius = Math.max(radius, row.length > 1 ? (GAP * (row.length - 1)) / span : 0)
+            // Choices sit side by side; only a long row uses the whole sweep
+            const gaps = row.length - 1
+            // The sweep ends where the screen does, so no two choices get pushed together there
+            const end = () => Math.min(most, (Math.acos(Math.max(-1, Math.min(1, (ORB / 2 + 10 - edge) / radius))) * 180) / Math.PI)
+            while ((GAP * gaps * 180) / Math.PI / radius > end() - a0) radius += 2
+            const a1 = end()
+            const step = ((GAP / radius) * 180) / Math.PI
+            const half = (step * gaps) / 2
+            const mid = Math.min(a1 - half, Math.max(a0 + half, aim))
             placed.push(
                 row.map((_, i) => {
-                    const a = ((a1 - (row.length > 1 ? ((a1 - a0) * i) / (row.length - 1) : (a1 - a0) / 2)) * Math.PI) / 180
+                    const a = ((mid + half - step * i) * Math.PI) / 180
                     return [c.x + Math.cos(a) * radius * sign, c.y - Math.sin(a) * radius]
                 }),
             )

@@ -7,7 +7,8 @@ type Row = [en: string, es: string, ja: string, ko: string, ru: string, tr: stri
 export const WEB: Record<string, Row> = {
     web_actions: ['Actions', 'Acciones', '操作', '동작', 'Действия', 'İşlemler', 'Thao tác'],
     web_tools: ['Tools', 'Herramientas', 'ツール', '도구', 'Инструменты', 'Araçlar', 'Công cụ'],
-    web_window: ['Window', 'Ventana', '判定', '판정', 'Окно', 'Pencere', 'Cửa sổ'],
+    web_early: ['Early', 'Temprano', '早め判定', '빠른 판정', 'Рано', 'Erken', 'Sớm'],
+    web_main_lanes: ['Main lanes', 'Carriles principales', 'メインレーン', '메인 레인', 'Главные дорожки', 'Ana şeritler', 'Làn chính'],
     web_tick: ['Tick', 'Tick', '中継点', '틱', 'Тик', 'Tik', 'Tick'],
     web_values: ['Values', 'Valores', '値', '값', 'Значения', 'Değerler', 'Giá trị'],
     web_sfx: ['Sound', 'Sonido', '効果音', '효과음', 'Звук', 'Ses', 'Âm thanh'],

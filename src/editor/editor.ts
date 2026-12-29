@@ -31,6 +31,9 @@ export class Editor {
     tool: Tool = 'select'
     /** Modifiers held by a finger or a key, or kept on by the sticky setting. */
     mods = new Set<Mod>()
+    /** The Selection button is held down, so taps select whatever the tool is. */
+    selectHeld = false
+    selectUsed = false
     cursor = 0
     pasting?: Clip
     fileName = ''
@@ -204,6 +207,14 @@ export class Editor {
         if (on) this.mods.add(mod)
         else this.mods.delete(mod)
         this.emit('mods')
+    }
+    get activeTool(): Tool {
+        return this.selectHeld ? 'select' : this.tool
+    }
+    holdSelect(on: boolean) {
+        if (on === this.selectHeld) return
+        this.selectHeld = on
+        this.emit('tool')
     }
     clearMods() {
         this.mods.clear()

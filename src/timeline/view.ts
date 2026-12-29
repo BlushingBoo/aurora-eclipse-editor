@@ -23,6 +23,8 @@ export interface Ghost {
 }
 
 const PX_PER_BEAT = 96
+/** Room under the first line, enough for the cursor's tab. */
+const START_MARGIN = 30
 /** Colors of MMW4A's connector sprites. */
 const CONNECTOR: Record<Sfx, string> = {
     0: 'rgb(135 255 119 / 0.39)',
@@ -39,14 +41,15 @@ export class TimelineView {
     readonly ctx: CanvasRenderingContext2D
     width = 1
     height = 1
-    /** Tick at the anchor line, three quarters down the screen. */
-    scroll = 0
+    private wanted = 0
     box?: Box
     ghost?: Ghost
     hover?: { tick: number; lane: number }
     backgroundUrl?: string
     peaks?: { data: Float32Array; perSec: number }
     playing = false
+    /** The selection is being dragged. */
+    moving = false
 
     private rows: Obj[] = []
     private score?: Score
@@ -73,6 +76,16 @@ export class TimelineView {
     }
     get anchorY() {
         return this.height * 0.75
+    }
+    /**
+     * Tick at the anchor line, three quarters down the screen. At the start of the
+     * chart it stays higher up, so the space before the first measure is not wasted.
+     */
+    get scroll() {
+        return Math.max(this.wanted, (this.height - START_MARGIN - this.anchorY) / this.pxPerTick)
+    }
+    set scroll(tick: number) {
+        this.wanted = tick
     }
     get pxPerTick() {
         return (PX_PER_BEAT * settings.zoom) / 480
@@ -112,7 +125,7 @@ export class TimelineView {
         return tb === ta ? a.lane : a.lane + ((b.lane - a.lane) * (t.toSec(n.tick) - ta)) / (tb - ta)
     }
     scrollTo(tick: number) {
-        this.scroll = Math.max(-240, tick)
+        this.scroll = tick
         this.invalidate()
     }
     /** Brings a tick on screen only if it is not there already. */
@@ -236,6 +249,7 @@ export class TimelineView {
         for (const o of visible) if (editor.sel.has(o.id)) this.drawSelected(o)
         this.drawGhost()
         this.drawCursor()
+        this.drawBounds()
         if (this.box) this.drawBox(this.box)
     }
 
@@ -258,13 +272,13 @@ export class TimelineView {
         ctx.globalAlpha = settings.laneOpacity
         const step = settings.sublanes ? 0.5 : 1
         for (let lane = -max; lane <= max; lane += step) {
+            // Main lanes are -3, -1, 1 and 3
             const whole = Number.isInteger(lane)
             const side = Math.abs(lane) > 4
             ctx.fillStyle = side
                 ? (settings.sublanes ? whole : lane % 2 === 0) ? c.side1 : c.side2
                 : !whole ? c.sublane
-                : settings.sublanes ? (lane % 2 !== 0 ? c.mainLane : c.lane)
-                : lane % 2 === 0 ? c.lane : c.sublane
+                : lane % 2 !== 0 ? c.mainLane : c.lane
             const x = this.x(lane) - this.column / 2
             ctx.fillRect(Math.floor(x), 0, Math.ceil(this.column) + 1, height)
         }
@@ -535,7 +549,7 @@ export class TimelineView {
         const { editor } = this
         const g = this.ghost
         if (!g) {
-            if (this.hover && editor.tool !== 'select' && !this.playing) this.drawTarget(this.hover.tick, this.hover.lane, 0.5)
+            if (this.hover && editor.activeTool !== 'select' && !this.playing) this.drawTarget(this.hover.tick, this.hover.lane, 0.5)
             return
         }
         if (g.tick !== undefined) this.drawTarget(g.tick, g.lane ?? 0, 1)
@@ -596,6 +610,37 @@ export class TimelineView {
             ctx.fill()
         }
         ctx.globalAlpha = 1
+    }
+
+    /** Arrows at the edges for what is dragged or pasted out of sight, as in MMW4A's drawDragBoundIndicators. */
+    private drawBounds() {
+        const { editor, ctx } = this
+        if (!this.moving && !editor.pasting) return
+        const objs = (this.moving ? editor.selected : (this.ghost?.objs ?? [])).filter(isGrouped)
+        const [w, h] = [this.unit * 1.1, this.unit * 1.3]
+        const edge = (o: GroupedObj) => o.lane + (o.kind === 'note' ? 0 : (o.width - 1) * (settings.sublanes ? 0.5 : 1))
+        for (const top of [true, false]) {
+            const out = objs.filter((o) => (top ? this.y(o.tick) < 0 : this.y(o.tick) > this.height))
+            const range = (list: GroupedObj[]) => [Math.min(...list.map((o) => o.lane)), Math.max(...list.map(edge))]
+            const notes = range(out.filter((o) => o.kind === 'note'))
+            const others = range(out.filter((o) => o.kind !== 'note'))
+            // The outermost lanes only; modifiers just where they reach past the notes
+            const marks = [
+                ...(notes[0] <= notes[1] ? [...new Set(notes)].map((l) => [l, 'note'] as const) : []),
+                ...(others[0] <= others[1] ? [...new Set([others[0] < notes[0] ? others[0] : NaN, others[1] > notes[1] ? others[1] : NaN])] : [])
+                    .filter((l) => !Number.isNaN(l)).map((l) => [l, 'modifier'] as const),
+            ]
+            for (const [lane, kind] of marks) {
+                const i = image(`textures/timeline/timeline_${kind}_drag_indicator.png`)
+                if (!i) continue
+                ctx.save()
+                // Clear of the labels in the top corner
+                ctx.translate(this.x(lane), top ? 32 + h / 2 : this.height - 6 - h / 2)
+                if (!top) ctx.rotate(Math.PI)
+                ctx.drawImage(i, -w / 2, -h / 2, w, h)
+                ctx.restore()
+            }
+        }
     }
 
     private drawBox(b: Box) {

@@ -1,3 +1,4 @@
+import { colorField } from './color'
 import { t } from '../i18n'
 import { canEncode, exportVideo, VideoOptions } from '../preview/video'
 import { download } from '../store/library'
@@ -19,8 +20,6 @@ export const exportPanel = (app: App): Node[] => {
     if (!o.to || o.to > app.audio.duration) o.to = +app.audio.duration.toFixed(2)
     const progress = h('progress', { max: 1, value: 0, hidden: true })
     const status = h('p', { className: 'hint' })
-    const accent = h('input', { type: 'color', value: o.intro.accent })
-    accent.oninput = () => (o.intro.accent = accent.value)
     const credits = h('textarea', { rows: 3, value: o.intro.credits })
     credits.oninput = () => (o.intro.credits = credits.value)
 
@@ -108,7 +107,7 @@ export const exportPanel = (app: App): Node[] => {
         field(t('jacket'), button(coverName || t('web_choose_file'), () => void chooseCover())),
         field(t('web_level'), h('div', { className: 'row', style: 'flex-wrap:nowrap' }, text(o.intro.level, (v) => (o.intro.level = v), '28+'), text(o.intro.tier, (v) => (o.intro.tier = v), 'Expert'))),
         field(t('web_length') + ' (s)', slider(o.intro.seconds, 1, 10, 0.5, (v) => (o.intro.seconds = v))),
-        field(t('accent_color'), accent),
+        colorField(t('accent_color'), o.intro.accent, (v) => (o.intro.accent = v)),
         progress,
         status,
         start,

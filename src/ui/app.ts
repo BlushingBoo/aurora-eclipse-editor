@@ -13,7 +13,7 @@ import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
 import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './dom'
-import { Choice, closeFans, Fan } from './fan'
+import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
 
 const tl = (n: string) => `${RES}textures/timeline/${n}.png`
@@ -100,8 +100,13 @@ export class App {
     start() {
         this.build()
         this.editor.on((topic) => this.changed(topic))
+        let skin = settings.noteskin
         onSettings(() => {
             this.lastPreview = ''
+            if (skin !== settings.noteskin) {
+                skin = settings.noteskin
+                this.loadFans()
+            }
             this.view.invalidate()
             this.refreshBar()
         })
@@ -154,17 +159,26 @@ export class App {
         this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.pasteBar, this.stageEl)
 
         this.root.replaceChildren(top, this.buildLeft(), this.mid, this.buildRight(), this.buildBar())
+        this.loadFans()
         this.layout()
         this.show(this.showing)
         this.refresh()
     }
 
+    /** Fetches the pictures of every fan before one is opened. */
+    private loadFans() {
+        for (const fan of [...this.modFans.map((m) => m.fan), this.toolFan]) {
+            fan.preload()
+            fan.refresh()
+        }
+    }
+
     private buildLeft() {
-        const img = (n: string) => h('img', { src: n, alt: '', draggable: false })
+        const img = (n: string) => h('img', { src: n, alt: '', draggable: false, decoding: 'sync' })
         const label = (s: string) => document.createTextNode(s)
         const c = (id: Mod, text: string, o: Partial<Choice> = {}): Choice => ({ id, label: text, ...o })
         const left = h('div', { className: 'dock left' })
-        const add = (name: string, face: () => Node, rows: () => Choice[][], mods: Mod[], cross = false) => {
+        const add = (name: string, face: () => Node, rows: () => Choice[][], mods: Mod[], more: Partial<FanOptions> = {}) => {
             const fan: Fan = new Fan({
                 label: () => t(name),
                 face: () => {
@@ -173,7 +187,6 @@ export class App {
                     return choice ? (choice.img ? img(choice.img) : label(choice.text ?? choice.label)) : face()
                 },
                 rows,
-                cross,
                 side: 'left',
                 hover: (id) => this.fanHover(mods, id as Mod | undefined),
                 choose: (id) => this.fanChoose(mods, id as Mod),
@@ -182,21 +195,22 @@ export class App {
                     if (armed) for (const m of mods) this.editor.setMod(m, false)
                     return armed && !settings.stickyMods
                 },
+                ...more,
             })
             this.modFans.push({ fan, mods })
             left.append(fan.el)
         }
+        add('web_early', () => img(tl('early_great')), () => [[
+            c('win-perfect', t('perfect'), { img: tl('early_perfect') }),
+            c('win-great', t('great'), { img: tl('early_great'), color: '#ff4d88' }),
+            c('win-good', t('good'), { img: tl('early_good'), color: '#e0a010' }),
+        ]], ['win-perfect', 'win-great', 'win-good'])
         add('flick', () => img(skin('timeline_flick_up')), () => [[
             c('flick-up', t('up'), { img: skin('timeline_flick_up'), color: '#ff5fd0' }),
             c('flick-left', t('left'), { img: skin('timeline_flick_left'), color: '#ff4040' }),
             c('flick-down', t('down'), { img: skin('timeline_flick_down'), color: '#9a4dff' }),
             c('flick-right', t('right'), { img: skin('timeline_flick_right'), color: '#ff9a3a' }),
-        ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right'], true)
-        add('web_window', () => img(tl('early_great')), () => [[
-            c('win-perfect', t('perfect'), { img: tl('early_perfect') }),
-            c('win-great', t('great'), { img: tl('early_great'), color: '#ff4d88' }),
-            c('win-good', t('good'), { img: tl('early_good'), color: '#e0a010' }),
-        ]], ['win-perfect', 'win-great', 'win-good'])
+        ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right'], { cross: true })
         add('web_tick', () => img(skin('timeline_hold_step_normal')), () => [[
             c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
             c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
@@ -207,6 +221,16 @@ export class App {
                 color: kind === 'conn' ? '#53d06a' : '#dfe6ff',
             }))
         add('web_sfx', () => img(tl('SFX_Alt2')), () => [sounds('sfx'), sounds('conn')], ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'])
+        add('web_selection', () => document.createTextNode('▣'), () => [
+            [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { text: '↺' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
+            [c('sel-group', t('web_hold_group'), { img: tl('note_grouped_marker') }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '±' })],
+        ], ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'], {
+            hold: (on) => {
+                if (on && !this.editor.selectHeld) this.editor.selectUsed = false
+                this.editor.holdSelect(on)
+            },
+            used: () => this.editor.selectUsed,
+        })
         add('web_values', () => img(skin('speed_change_positive')), () => [
             [c('small-', '−0.1', { text: '−' }), c('small+', '+0.1', { text: '+' }), c('big-', '−1', { text: '−−' }), c('big+', '+1', { text: '++' })],
             [
@@ -214,10 +238,6 @@ export class App {
                 c('mark', t('web_mark'), { img: tl('timeline_question_comment') }), c('unmark', t('web_unmark'), { text: '×' }),
             ],
         ], ['big+', 'big-', 'small+', 'small-', 'ease', 'sub', 'mark', 'unmark'])
-        add('web_selection', () => document.createTextNode('▣'), () => [
-            [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { img: tl('timeline_note_drag_indicator'), text: 'Q' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
-            [c('sel-group', t('web_hold_group'), { img: tl('note_grouped_marker') }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '±' })],
-        ], ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'])
         return left
     }
 
@@ -237,7 +257,7 @@ export class App {
             label: () => this.toolName(this.editor.tool),
             face: () => {
                 const a = art(this.editor.tool)
-                return a.img ? h('img', { src: a.img, alt: '', draggable: false }) : document.createTextNode(a.text!)
+                return a.img ? h('img', { src: a.img, alt: '', draggable: false, decoding: 'sync' }) : document.createTextNode(a.text!)
             },
             rows: () => tools.map((row) => row.map((x) => ({ id: x, label: this.toolName(x), ...art(x) }))),
             side: 'right',
@@ -456,7 +476,7 @@ export class App {
         this.undoBtn.disabled = !editor.undoLabel
         this.redoBtn.disabled = !editor.redoLabel
         const chips = [
-            h('span', {}, this.toolName(editor.tool)),
+            h('span', {}, this.toolName(editor.activeTool)),
             h('span', {}, editor.showAll ? t('show_all_layers') : editor.score.layers[editor.layer]?.name),
             ...[...editor.mods].map((m) => h('span', { className: 'armed' }, this.modName(m))),
             editor.sel.size ? h('span', { className: 'count' }, `${editor.sel.size} ${t('web_selected')}`) : '',

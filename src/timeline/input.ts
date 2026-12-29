@@ -115,6 +115,7 @@ export class TimelineInput {
         if (e.button === 1) {
             e.preventDefault()
             const hit = this.view.hit(p.x, p.y, false)
+            if (!hit && !this.view.playing) this.seekTo(p)
             if (hit) this.editor.selectFamily(hit.id, e.ctrlKey || e.metaKey)
             this.drag = { kind: 'done' }
             return
@@ -123,7 +124,7 @@ export class TimelineInput {
             this.drag = { kind: 'done' }
             if (this.editor.pasting) return this.editor.cancelPaste()
             const hit = this.view.hit(p.x, p.y, false)
-            if (this.editor.tool === 'select') {
+            if (this.editor.activeTool === 'select') {
                 if (hit && !this.editor.sel.has(hit.id)) this.editor.select([hit.id])
                 this.hooks.contextMenu(e.clientX, e.clientY)
             } else if (hit) this.editor.apply([hit.id], ['delete'])
@@ -138,6 +139,7 @@ export class TimelineInput {
 
     private begin(p: Finger) {
         const { editor, view } = this
+        if (editor.selectHeld) editor.selectUsed = true
         if (editor.pasting) {
             const s = this.spot(p)
             this.drag = { kind: 'paste', from: s }
@@ -150,10 +152,18 @@ export class TimelineInput {
         const hit = view.hit(p.x, p.y, this.touch)
         this.drag = { kind: 'pending', hit }
         if (hit || this.ctrl || editor.mods.has('sel-box')) return
-        if (editor.tool === 'select') return
+        if (editor.activeTool === 'select') {
+            // Like MMW4A, a click moves the cursor right away, even when it turns into a box
+            if (!this.touch && !view.playing && !editor.mods.size) this.seekTo(p)
+            return
+        }
         if (editor.tool === 'hold') this.drag = { kind: 'hold', from: this.spot(p), mods: editor.editMods }
         else this.drag = { kind: 'place' }
         this.previewPlace(p)
+    }
+
+    private seekTo(p: Finger) {
+        this.hooks.seek(this.spot(p).tick)
     }
 
     private move(e: PointerEvent) {
@@ -162,7 +172,7 @@ export class TimelineInput {
             this.last = p
             this.view.hover = this.spot(p)
             const hit = this.view.hit(p.x, p.y, false)
-            this.view.canvas.style.cursor = hit ? 'pointer' : this.editor.tool === 'select' ? 'default' : 'crosshair'
+            this.view.canvas.style.cursor = hit ? 'pointer' : this.editor.activeTool === 'select' ? 'default' : 'crosshair'
             if (this.editor.pasting) this.previewPaste(p)
             this.stepped.clear()
             return this.view.invalidate()
@@ -178,7 +188,7 @@ export class TimelineInput {
     private update(p: Finger): void {
         const { editor, view, drag } = this
         if (!drag) return
-        const far = Math.hypot(p.x - this.start.x, p.y - this.start.y) > (this.touch ? SLOP : 4)
+        const far = Math.hypot(p.x - this.start.x, p.y - this.start.y) > (this.touch ? SLOP : drag?.kind === 'pending' && !drag.hit ? 10 : 4)
         switch (drag.kind) {
             case 'pending': {
                 if (!far) return
@@ -192,6 +202,7 @@ export class TimelineInput {
                         anchor: hit.id,
                         from: { tick: view.tickAt(this.start.y), lane: view.laneAt(this.start.x) },
                     }
+                    view.moving = true
                 } else {
                     const t = view.tickAt(this.start.y)
                     this.drag = { kind: 'box', add: boxing, mods: editor.editMods, box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
@@ -233,9 +244,10 @@ export class TimelineInput {
         }
         if (!known || e.pointerId !== this.primary) return
         this.primary = undefined
-        const { drag } = this
+        const { drag, view } = this
         if (cancelled || !drag) return this.cancel()
         this.drag = undefined
+        view.moving = false
         this.finish(drag, e)
         this.view.box = undefined
         if (!this.editor.pasting) this.view.ghost = undefined
@@ -294,12 +306,12 @@ export class TimelineInput {
     }
 
     private tap(hit: Obj | undefined, e: PointerEvent) {
-        const { editor, view } = this
+        const { editor } = this
         const now = performance.now()
         if (!hit) {
             if (editor.mods.size || this.ctrl) return
             if (editor.sel.size) editor.select([])
-            this.hooks.seek(editor.timing.snap(Math.max(0, view.tickAt(this.last.y)), settings.division))
+            this.seekTo(this.last)
             return
         }
         if (this.ctrl || editor.mods.has('sel-toggle') || editor.mods.has('sel-box')) {
@@ -328,6 +340,7 @@ export class TimelineInput {
     /** Drops the current gesture and undoes what it was showing. */
     cancel() {
         if (this.drag?.kind === 'move') this.editor.show(this.drag.base)
+        this.view.moving = false
         this.drag = undefined
         this.primary = undefined
         this.view.box = undefined
