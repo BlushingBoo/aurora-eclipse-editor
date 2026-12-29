@@ -234,6 +234,8 @@ export const PANELS: Record<PanelId, Panel> = {
                     tile('export', t('web_export_video')),
                     button(t('web_screenshot'), () => void app.screenshot()),
                     tile('settings', t('settings'))),
+                // The license asks for this link wherever the editor is hosted
+                h('a', { className: 'hint', href: 'https://github.com/BlushingBoo/aurora-eclipse-editor', target: '_blank', rel: 'noopener' }, t('web_source')),
             ]
         },
     },

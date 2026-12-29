@@ -335,28 +335,46 @@ export const tapTempo = (taps: number[]) => {
 
 // ---- detected tempos ------------------------------------------------------------
 
-/** Lays detected tempos out from beat 0. `first` is when the song's first sound comes. */
-export const fromParts = (d: TimingDraft, parts: { bpm: number; bar: number; start: number }[], first: number): Result => {
-    const [p] = parts
-    if (!p) return
-    const bar = (barBeats(d.sigs[0]) * 60) / p.bpm
-    let next: TimingDraft = {
-        offset: p.bar + Math.floor((first + 0.03 - p.bar) / bar) * bar,
-        sections: [{ ...d.sections[0], beat: 0, bpm: p.bpm }],
-        sigs: d.sigs.slice(0, 1),
+/** Starts a bar on a beat. The bar it interrupts gets a time signature that is as long as what is left of it. */
+const startBar = (d: TimingDraft, beat: number, meter: number): TimingDraft => {
+    const bar = barAt(d, beat)
+    const rest = beat - bar.start
+    const at = sigBeats(d)
+    const list = d.sigs.map((s, i) => ({ s, beat: at[i] })).filter((x) => x.beat < bar.start + (rest < EPS ? -EPS : EPS))
+    const put = (beat: number, beats: number) => {
+        const was = list[list.length - 1]
+        if (was && Math.abs(barBeats(was.s) - beats) < EPS) return
+        const next = { s: { id: newId(), measure: 0, num: Math.round(beats), den: 4 }, beat }
+        if (was && Math.abs(was.beat - beat) < EPS) list[list.length - 1] = { ...next, s: { ...next.s, id: was.s.id, measure: was.s.measure } }
+        else list.push(next)
     }
-    for (const { bpm, start } of parts.slice(1)) {
-        const at = toBeat(next, start)
-        const beat = Math.round(at)
+    if (rest >= 1 - EPS) put(bar.start, rest)
+    put(beat, meter)
+    return { ...d, sigs: placeSigs(list.map((x) => x.s), list.map((x) => x.beat)) }
+}
+/** Lays detected tempos out from beat 0. Each of them starts a bar. */
+export const fromParts = (d: TimingDraft, parts: { time: number; bpm: number; meter: number }[]): Result => {
+    const [first] = parts
+    if (!first) return
+    const sig = d.sigs[0]
+    let next: TimingDraft = {
+        offset: first.time,
+        sections: [{ ...d.sections[0], beat: 0, bpm: first.bpm }],
+        sigs: [Math.abs(barBeats(sig) - first.meter) < EPS ? sig : { ...sig, num: Math.max(1, Math.round(first.meter)), den: 4 }],
+    }
+    for (const { bpm, time, meter } of parts.slice(1)) {
+        const beat = Math.round(toBeat(next, time))
         const sections = next.sections.slice()
         const before = sections[sections.length - 1]
-        if (beat <= before.beat + 1) continue
-        // A break off the beat is made up in the last beat before it
+        if (beat <= before.beat) continue
+        // A break off the beat is made up for in the last beat before it
         const from = toTime(next, beat - 1)
-        if (Math.abs(toTime(next, beat) - start) > 0.004 && start - from > 0.05) sections.push({ id: newId(), beat: beat - 1, bpm: 60 / (start - from) })
-        sections.push({ id: newId(), beat, bpm })
+        const off = Math.abs(toTime(next, beat) - time) > 0.004
+        if (off && beat - 1 > before.beat) sections.push({ id: newId(), beat: beat - 1, bpm: 60 / (time - from) })
+        else if (off) sections[sections.length - 1] = { ...before, bpm: 60 / (time - from) }
+        if (off || bpm !== before.bpm) sections.push({ id: newId(), beat, bpm })
         const tried = { ...next, sections }
-        if (valid(tried)) next = tried
+        if (valid(tried)) next = startBar(tried, beat, Math.max(1, Math.round(meter)))
     }
     return valid(next) ? next : undefined
 }

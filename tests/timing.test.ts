@@ -3,7 +3,8 @@ import { Editor } from '../src/editor/editor'
 import { Timing } from '../src/model/tempo'
 import { ofKind } from '../src/model/types'
 import * as T from '../src/timing/draft'
-import { findSong, findTempo, onsets } from '../src/timing/spectrum'
+import { fitBeat, Heard } from '../src/timing/detect'
+import { onsets } from '../src/timing/spectrum'
 
 const base = (): T.TimingDraft => ({
     offset: 0.1,
@@ -101,56 +102,54 @@ describe('timing draft', () => {
     })
 })
 
-/** Drums over a pad: kick on 1 and 3, snare on 2 and 4, hats on eighths. */
-const song = (bpm: number, offset: number, seconds: number, rate = 44100) => {
-    const pcm = new Float32Array(seconds * rate)
-    let seed = 7
-    const noise = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1
-    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.031) * 0.05 + Math.sin(i * 0.047) * 0.04
-    const hit = (t: number, gain: number, kind: string) => {
-        const s = Math.round(t * rate)
-        for (let i = 0; i < rate * 0.09; i++) {
-            if (s + i < 0 || s + i >= pcm.length) continue
-            const env = Math.exp(-i / (rate * (kind === 'hat' ? 0.012 : 0.035)))
-            pcm[s + i] += gain * env * (kind === 'kick' ? Math.sin((2 * Math.PI * 70 * i) / rate + 1) : noise())
-        }
-    }
-    for (let k = 0; offset + (k * 30) / bpm < seconds; k++) {
-        const t = offset + (k * 30) / bpm
-        hit(t, 0.12, 'hat')
-        if (k % 8 === 0) hit(t, 0.8, 'kick')
-        if (k % 8 === 4) hit(t, 0.45, 'kick')
-        if (k % 4 === 2) hit(t, 0.4, 'snare')
-    }
-    return pcm
-}
-describe('tempo detection', () => {
-    for (const [bpm, offset] of [[130, 0.483], [174, 1.21], [98.5, 0.05], [200, 2.0]] as const)
-        it(`finds ${bpm} BPM`, () => {
-            const heard = onsets(song(bpm, offset, 40), 44100)
-            const r = findTempo(heard, 0, 40)!
-            expect(r.bpm).toBeCloseTo(bpm, 1)
-            const bar = 240 / bpm
-            const err = (((r.bar - offset) % bar) + bar * 1.5) % bar - bar / 2
-            expect(Math.abs(err)).toBeLessThan(0.0015)
-            expect(r.steady).toBeGreaterThan(0.9)
-            expect(findTempo(heard, 5, 30, 4, bpm * 1.02)!.bpm).toBeCloseTo(bpm, 1)
-        })
-    it('says nothing about silence, and notices a tempo change', () => {
-        expect(findTempo(onsets(new Float32Array(44100 * 5), 44100), 0, 5)).toBeUndefined()
-        const [a, b] = [song(120, 0, 30), song(141, 0, 30)]
-        const both = new Float32Array(a.length * 2)
-        both.set(a)
-        both.set(b, a.length)
-        const heard = onsets(both, 44100)
-        expect(findTempo(heard, 0, 60)!.steady).toBeLessThan(0.75)
-        expect(findTempo(heard, 30, 60)!.bpm).toBeCloseTo(141, 1)
-        const parts = findSong(heard, 60)
-        expect(parts.map((p) => +p.bpm.toFixed(1))).toEqual([120, 141])
-        expect(Math.abs(parts[1].start - 30)).toBeLessThan(0.02)
-        const d = T.fromParts(T.fromScore(new Editor().score), parts, 0)!
-        expect(d.sections.map((s) => [s.beat, s.bpm])).toEqual([[0, 120], [60, 141]])
-        expect(Math.abs(d.offset)).toBeLessThan(0.002)
-        expect(findSong(onsets(a, 44100), 30).length).toBe(1)
+describe('detected tempos', () => {
+    const plain = () => T.fromScore(new Editor().score)
+    const bars = (d: T.TimingDraft, to: number) => T.lines(d, -10, to, 1, 'bar').map((l) => +l.time.toFixed(3))
+
+    it('starts a bar at every change', () => {
+        // 10 beats of 120, so the third bar has only two left
+        const d = T.fromParts(plain(), [{ time: 0.5, bpm: 120, meter: 4 }, { time: 5.5, bpm: 150, meter: 3 }])!
+        expect(d.sections.map((s) => [s.beat, s.bpm])).toEqual([[0, 120], [10, 150]])
+        expect(d.sigs.map((s) => [s.measure, s.num, s.den])).toEqual([[0, 4, 4], [2, 2, 4], [3, 3, 4]])
+        expect(bars(d, 8)).toEqual([0.5, 2.5, 4.5, 5.5, 6.7, 7.9])
+        const e = new Editor()
+        e.edit('Timing', (x) => T.applyTiming(d, x))
+        expect(e.timing.toSec(e.timing.measureToTick(4)) + d.offset).toBeCloseTo(6.7, 3)
+    })
+    it('makes up for a change off the beat', () => {
+        const d = T.fromParts(plain(), [{ time: 0, bpm: 120, meter: 4 }, { time: 4.13, bpm: 90, meter: 4 }])!
+        expect(d.sections.map((s) => s.beat)).toEqual([0, 7, 8])
+        expect(T.times(d)[2]).toBeCloseTo(4.13)
+        expect(d.sigs.length).toBe(1)
+    })
+    it('leaves out what changes nothing', () => {
+        const d = T.fromParts(plain(), [{ time: -1, bpm: 120, meter: 4 }, { time: 7, bpm: 120, meter: 4 }])!
+        expect([d.sections.length, d.sigs.length, d.offset]).toEqual([1, 1, -1])
+    })
+    it('fits a section to its beats', () => {
+        const beats = Float64Array.from({ length: 90 }, (_, i) => (i < 40 ? 0.31 + (i * 60) / 128 : 19.06 + ((i - 40) * 60) / 171) + Math.sin(i * 7) * 0.004)
+        const heard: Heard = { parts: [], beats, weights: new Float64Array(90).fill(0.95), unsure: false }
+        const a = fitBeat(heard, 0, 19)!
+        expect(a.bpm).toBeCloseTo(128, 3)
+        expect(Math.abs(((a.beat - 0.31 + 0.2) % (60 / 128)) - 0.2)).toBeLessThan(0.003)
+        expect(fitBeat(heard, 19.06, 40, 165)!.bpm).toBeCloseTo(171, 3)
+        // Half and double follow the tempo that is there
+        expect(fitBeat(heard, 0, 19, 66)!.bpm).toBeCloseTo(64, 3)
+        expect(fitBeat(heard, 0, 19, 250)!.bpm).toBeCloseTo(256, 3)
+        expect(fitBeat(heard, 100, 120)).toBeUndefined()
+    })
+})
+
+describe('hits', () => {
+    it('are placed within a few milliseconds', () => {
+        const rate = 44100
+        const pcm = new Float32Array(rate * 6)
+        const want = [0.5, 1.13, 2.4, 3.777, 5.1]
+        let seed = 7
+        for (const t of want) for (let i = 0; i < 4000; i++) pcm[Math.round(t * rate) + i] = (((seed = (seed * 16807) % 2147483647) / 1073741824) - 1) * Math.exp(-i / 900) * 0.6
+        const { hits } = onsets(pcm, rate)
+        // Noise may ring on for one more, but every hit is there
+        expect(hits.length).toBeLessThan(want.length + 3)
+        for (const w of want) expect(Math.min(...Array.from(hits, (h) => Math.abs(h - w)))).toBeLessThan(0.004)
     })
 })

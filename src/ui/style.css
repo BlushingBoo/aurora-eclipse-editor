@@ -20,7 +20,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 :focus-visible { outline: 2px solid var(--pick); outline-offset: 2px; }
 .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
-#app { position: absolute; inset: 0; display: grid; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#app { position: absolute; inset: 0; display: grid; }
 #app.rails { grid: 'top top top' 42px 'left mid right' minmax(0, 1fr) 'bar bar bar' auto / 74px minmax(0, 1fr) 74px; }
 #app.bottom { grid: 'top top' 44px 'mid mid' minmax(0, 1fr) 'bar bar' auto 'left right' auto / 3fr 2fr; }
 
@@ -177,7 +177,7 @@ progress { width: 100%; accent-color: var(--blue); }
 .ask { background: var(--panel); color: var(--text); border: 0; border-radius: 14px; padding: 18px; width: min(380px, 88vw); }
 .ask::backdrop { background: #080a18b3; }
 .ask p { margin: 0 0 16px; }
-.toast { position: fixed; z-index: 99; left: 50%; top: calc(56px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--text); color: var(--night); font-weight: 600; border-radius: 9px; padding: 8px 14px; max-width: 86vw; pointer-events: none; }
+.toast { position: fixed; z-index: 99; left: 50%; top: 56px; transform: translateX(-50%); background: var(--text); color: var(--night); font-weight: 600; border-radius: 9px; padding: 8px 14px; max-width: 86vw; pointer-events: none; }
 .toast.bad { background: var(--bad); color: #2b0505; }
 .menu { position: fixed; z-index: 60; background: var(--panel); border-radius: 10px; padding: 5px; box-shadow: 0 6px 26px #000b; display: grid; min-width: 190px; max-height: 90vh; overflow: auto; }
 .menu button { display: flex; justify-content: space-between; gap: 18px; text-align: left; padding: 6px 10px; border-radius: 6px; }

@@ -3,11 +3,12 @@ import { t } from '../i18n'
 import { ofKind } from '../model/types'
 import { download } from '../store/library'
 import { settings } from '../store/settings'
+import { TempoDetectError } from '../tempoDetect/types'
 import type { Ask, Reply } from '../timing/analysis.worker'
+import { fitBeat, hear } from '../timing/detect'
 import * as T from '../timing/draft'
 import { TimingPlayer } from '../timing/player'
 import { clock, Grip, parseClock, Scene, SongView } from '../timing/songView'
-import type { Part, Tempo } from '../timing/spectrum'
 import type { App } from './app'
 import { ask as confirmAsk, button, h, icon, iconButton, toast } from './dom'
 import { field, select, text } from './panels'
@@ -25,9 +26,7 @@ export class SongEditor {
     private view: SongView
     private player: TimingPlayer
     private worker = new Worker(new URL('../timing/analysis.worker.ts', import.meta.url), { type: 'module' })
-    private waiting = new Map<number, (r: { tempo?: Tempo; parts?: Part[] }) => void>()
-    private asked = 0
-    private listening = true
+    private listening?: AbortController
 
     private readonly original: T.TimingDraft
     private draft: T.TimingDraft
@@ -109,6 +108,7 @@ export class SongEditor {
         this.audition?.stop()
         this.player.dispose()
         this.worker.terminate()
+        this.listening?.abort()
         this.resizer.disconnect()
         this.el.remove()
         this.onClose()
@@ -125,50 +125,51 @@ export class SongEditor {
             const m = e.data
             this.dirty = true
             if ('bands' in m) this.view.addBands(m.from, m.bands)
-            else if ('hits' in m) {
-                this.view.hits = m.hits as Float32Array<ArrayBuffer>
-                this.listening = false
-                this.renderSide()
-            } else {
-                this.waiting.get(m.id)?.(m)
-                this.waiting.delete(m.id)
-            }
+            else this.view.hits = m.hits as Float32Array<ArrayBuffer>
         }
         const pcm = this.view.samples
         this.worker.postMessage({ pcm, rate: music.sampleRate } satisfies Ask, [pcm.buffer])
     }
-    private ask(q: { start: number; end: number; beats: number; near?: number } | { song: number; beats: number }) {
-        const id = ++this.asked
-        this.worker.postMessage({ id, ...q } satisfies Ask)
-        return new Promise<{ tempo?: Tempo; parts?: Part[] }>((done) => this.waiting.set(id, done))
+    /** What the model hears, with progress in the status line. */
+    private async hear() {
+        if (this.listening) return
+        this.listening = new AbortController()
+        this.renderSide()
+        try {
+            return await hear(this.app.audio.music!, this.listening.signal, ({ phase, fraction }) => {
+                const load = phase === 'fetch' && (fraction ?? 1) < 1
+                this.say(t(load ? 'web_loading_detector' : 'web_listening') + (fraction === undefined || !(load || phase === 'infer') ? '' : ` ${Math.round(fraction * 100)}%`))
+            })
+        } catch (e) {
+            if (e instanceof TempoDetectError && e.code === 'aborted') return
+            this.say(t(e instanceof TempoDetectError && (e.code === 'offline' || e.code === 'fetchFailed') ? 'web_detector_offline' : 'web_detector_failed'))
+        } finally {
+            this.listening = undefined
+            // Leaves the last message in place
+            if (this.el.isConnected) this.renderSide()
+        }
     }
-    private get beatsPerBar() {
-        const { num, den } = this.draft.sigs[0]
-        return (num / den) * 4
-    }
-    /** Tempo and offset of the whole song, with a bar line at or before the first sound. */
+    /** Tempos, offset and time signatures of the whole song. */
     private async detect() {
-        this.say(t('web_listening'))
-        const base = this.draft
-        const { parts = [] } = await this.ask({ song: this.view.length, beats: this.beatsPerBar })
-        if (this.draft !== base) return
-        const next = T.fromParts(base, parts, this.view.hits[0] ?? 0)
+        const heard = await this.hear()
+        if (!heard) return
+        const next = heard.unsure ? undefined : T.fromParts(this.draft, heard.parts)
         if (!next) return this.say(t('web_no_beat'))
         this.commit(next, 0)
-        this.say(parts.length === 1 && parts[0].steady < 0.75 ? t('web_unsteady') : next.sections.map((s) => +s.bpm.toFixed(2)).join(' → ') + ' BPM')
+        this.say(next.sections.map((s) => +s.bpm.toFixed(2)).join(' → ') + ' BPM')
     }
     /** Refines the selected section around the tempo it has. */
     private async fit() {
+        const heard = await this.hear()
+        if (!heard) return
         const i = this.selected
         const base = this.draft
         const at = T.times(base)
-        const end = Math.min(this.view.length, at[i + 1] ?? Infinity)
-        const start = Math.max(0, at[i])
-        this.say(t('web_listening'))
         const { bpm } = base.sections[i]
-        const { tempo: r } = await this.ask({ start, end, beats: this.beatsPerBar, near: bpm })
-        if (this.draft !== base) return
-        if (!r || r.steady < 0.4) return this.say(t('web_no_beat'))
+        // A new chart's tempo says nothing about the song
+        const untouched = !i && T.sameTiming(base, this.original) && !ofKind(this.app.editor.score, 'note').length
+        const r = fitBeat(heard, Math.max(0, at[i]), Math.min(this.view.length, at[i + 1] ?? Infinity), untouched ? undefined : bpm)
+        if (!r || r.bpm < T.MIN_BPM) return this.say(t('web_no_beat'))
         const period = 60 / r.bpm
         let next: T.TimingDraft | undefined = base
         // The first section may slide to meet the beat. Later ones keep the start they were given
@@ -177,8 +178,9 @@ export class SongEditor {
             next = T.setTime(next, 0, at[0] + (off - Math.round(off)) * period, this.hold)
         }
         next = next && T.setBpm(next, i, r.bpm, this.hold)
-        if (this.commit(next, i)) this.say(r.steady < 0.75 ? t('web_unsteady') : `${+bpm.toFixed(3)} → ${+r.bpm.toFixed(3)} BPM`)
-        else this.say(t('web_fits'))
+        const moved = next && (Math.abs(r.bpm - bpm) > 0.0005 || Math.abs(next.offset - base.offset) > 0.0005)
+        if (moved && !this.commit(next, i)) return
+        this.say(!r.steady ? t('web_unsteady') : moved ? `${+bpm.toFixed(3)} → ${+r.bpm.toFixed(3)} BPM` : t('web_fits'))
     }
 
     // ---- the draft ----------------------------------------------------------
@@ -356,8 +358,8 @@ export class SongEditor {
         }
         return [
             h('div', { className: 'tools' },
-                quiet(button(t('web_detect'), () => void this.detect(), this.listening ? '' : 'primary'), this.listening),
-                quiet(button(t('web_fit'), () => void this.fit()), this.listening),
+                quiet(button(t('web_detect'), () => void this.detect(), this.listening ? '' : 'primary'), !!this.listening),
+                quiet(button(t('web_fit'), () => void this.fit()), !!this.listening),
                 button(t('web_tap'), () => undefined, 'tap')),
             this.status,
             h('div', { className: 'pair' }, field(t('bpm'), bpm.el), field(t('time_signature'), meter)),
@@ -471,7 +473,7 @@ export class SongEditor {
             h('p', { className: 'hint' }, t('web_cut_hint')),
             h('div', { className: 'pair' }, field(t('web_from'), from.el), field(t('web_to'), to.el)),
             field(t('web_length'), length.el),
-            h('div', { className: 'tools' }, here(t('web_from_here'), 0), here(t('web_to_here'), 1), button(t('web_listen'), () => this.hear())),
+            h('div', { className: 'tools' }, here(t('web_from_here'), 0), here(t('web_to_here'), 1), button(t('web_listen'), () => this.tryCut())),
             h('h3', {}, t('web_preview_file')),
             h('p', { className: 'hint' }, t('web_fades')),
             field(t('web_preview_audio_hint'), select([128, 160, 192, 256, 320].map((k) => [k, k + ' kbps'] as const), settings.mp3Kbps, (v) => (settings.mp3Kbps = v))),
@@ -499,7 +501,7 @@ export class SongEditor {
         this.values()
     }
     /** The cut as the preview will sound, fades included. */
-    private hear() {
+    private tryCut() {
         if (this.audition) return this.audition.stop()
         this.player.stop()
         void this.app.audio.unlock().then(() => {
