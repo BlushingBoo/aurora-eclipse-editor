@@ -455,7 +455,10 @@ export class TimelineInput {
         this.moveTime = now
     }
     zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
+        const following = this.view.playing && settings.followCursor && Math.abs(this.view.y(this.editor.cursor) - this.view.anchorY) < 40
         settings.zoom = Math.min(8, Math.max(0.25, Math.round(zoom * 100) / 100))
+        // Zooming in the middle of playback must not push the view off the cursor
+        if (following) return this.view.invalidate()
         this.view.scrollTo(tick - (this.view.anchorY - y) / this.view.pxPerTick)
     }
     private fling() {

@@ -519,7 +519,8 @@ export class App {
             editor.cursor = editor.timing.toTick(now)
             view.playing = true
             if (this.showing === 'timeline') {
-                if (settings.followCursor && !this.input.busy) view.scroll = editor.cursor
+                // Like MMW4A, the cursor only pushes the view along, so one can scroll ahead of it
+                if (settings.followCursor && !this.input.busy && editor.cursor > view.scroll) view.scroll = editor.cursor
                 view.invalidate()
             }
             if (now > this.seekLength) this.pause()
@@ -799,6 +800,7 @@ export class App {
         if (this.audio.playing) return this.pause()
         this.pressTick = this.editor.cursor
         this.playBtn.replaceChildren(icon('pause'))
+        if (settings.followCursor) this.view.reveal(this.pressTick)
         void this.audio.play(this.now)
     }
     pause() {
@@ -806,7 +808,7 @@ export class App {
         this.audio.stop()
         this.playBtn.replaceChildren(icon('play'))
         this.editor.setCursor(settings.returnOnPause ? this.pressTick : this.editor.timing.toTick(this.audio.time))
-        if (this.showing === 'timeline') this.view.reveal(this.editor.cursor)
+        if (settings.returnOnPause && this.showing === 'timeline') this.view.reveal(this.editor.cursor)
     }
     stop() {
         this.pause()
