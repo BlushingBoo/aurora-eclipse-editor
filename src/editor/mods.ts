@@ -1,0 +1,96 @@
+import { Flick, Obj, Sfx, Shorten, simlineDefault } from '../model/types'
+import { Draft } from './draft'
+
+/** Everything a held desktop key or a touch manifold can do to an object. */
+export type Mod =
+    | 'flick-up' | 'flick-left' | 'flick-down' | 'flick-right'
+    | 'win-perfect' | 'win-great' | 'win-good'
+    | 'skip' | 'hidden'
+    | 'sfx-1' | 'sfx-2' | 'sfx-3' | 'sfx-4' | 'sfx-0'
+    | 'conn-1' | 'conn-2' | 'conn-3' | 'conn-4' | 'conn-0'
+    | 'ease' | 'sub'
+    | 'big+' | 'big-' | 'small+' | 'small-'
+    | 'mark' | 'unmark' | 'reset'
+    | 'sel-toggle' | 'sel-box' | 'sel-group' | 'sel-group-toggle' | 'delete'
+
+export const SELECT_MODS: ReadonlySet<Mod> = new Set<Mod>(['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle'])
+/** Repeating these changes the value again, so they must fire once per press. */
+export const STEPPING_MODS: ReadonlySet<Mod> = new Set<Mod>(['big+', 'big-', 'small+', 'small-', 'mark'])
+
+const round3 = (v: number) => {
+    const r = Math.round(v * 1000) / 1000
+    return Math.abs(r) < 1e-6 ? 0 : r
+}
+const STEP: Partial<Record<Mod, number>> = { 'big+': 1, 'big-': -1, 'small+': 0.1, 'small-': -0.1 }
+
+/** Applies one modifier to one object with MMW4A's rules. */
+export const applyMod = (d: Draft, id: number, mod: Mod): void => {
+    const o = d.objs.get(id)
+    if (!o) return
+    if (mod === 'delete') return d.remove(id)
+    if (o.kind === 'bpm' || o.kind === 'sig' || o.kind === 'wp') return
+    if (mod === 'mark') return void d.patch<Obj>(o, { marker: (o.marker % 3) + 1 })
+    if (mod === 'unmark') return void d.patch<Obj>(o, { marker: 0, comment: '' })
+
+    const step = STEP[mod]
+    if (o.kind === 'speed') {
+        if (mod === 'ease') d.patch(o, { ease: true })
+        else if (mod === 'sub') d.patch(o, { add: true })
+        else if (mod === 'reset') d.patch(o, { ease: false, add: false })
+        else if (step) d.patch(o, { speed: round3(o.speed + step) })
+        return
+    }
+    if (o.kind === 'skip') {
+        if (mod === 'ease') d.patch(o, { product: true })
+        else if (mod === 'sub') d.patch(o, { late: true })
+        else if (mod === 'reset') d.patch(o, { product: false, late: false })
+        else if (step) d.patch(o, { skip: round3(o.skip + step) })
+        return
+    }
+    if (o.kind === 'hider') {
+        if (mod === 'ease') d.patch(o, { ease: true })
+        else if (mod === 'sub') d.patch(o, { mult: true })
+        else if (mod === 'reset') d.patch(o, { ease: false, mult: false })
+        else if (step) d.patch(o, { opacity: Math.min(100, Math.max(o.sub && !o.mult ? -100 : 0, o.opacity + Math.round(step * 10))) })
+        return
+    }
+
+    const [family, arg] = mod.split('-')
+    switch (family) {
+        case 'flick':
+            d.patch(o, { flick: arg as Flick, step: o.step === 'hidden' ? 'normal' : o.step })
+            break
+        case 'win': {
+            if (o.step === 'hidden') break
+            const shorten = ({ perfect: 1, great: 2, good: 3 } as Record<string, Shorten>)[arg]
+            // Plain ticks already end at the Good window
+            if (shorten === 3 && o.flick === 'none' && (o.role === 'mid' || o.role === 'end')) break
+            d.patch(o, { shorten })
+            break
+        }
+        case 'skip':
+            if (o.role === 'mid') d.patch(o, { step: 'skip' })
+            break
+        case 'hidden':
+            if (o.role !== 'tap') d.patch(o, { step: 'hidden', flick: 'none', sfx: 0, shorten: 0 })
+            break
+        case 'sfx':
+            if (o.step !== 'hidden') d.patch(o, { sfx: +arg as Sfx })
+            // F5 resets both sounds on desktop
+            if (arg === '0' && o.hold) d.patch(d.note(id)!, { connSfx: 0 })
+            break
+        case 'conn':
+            if (o.role === 'mid' || o.role === 'end') d.patch(o, { connSfx: +arg as Sfx })
+            break
+        case 'sub':
+            d.patch(o, { invertSim: true })
+            break
+        case 'reset':
+            d.patch(o, { flick: 'none', step: 'normal', shorten: 0, invertSim: false })
+            break
+    }
+}
+
+/** What the simline icon should say, or nothing when the note is on its default. */
+export const simlineIcon = (o: Obj) =>
+    o.kind === 'note' && o.invertSim ? (simlineDefault(o) ? 'simline_disabled' : 'simline_enabled') : undefined

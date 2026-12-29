@@ -1,0 +1,93 @@
+type Child = Node | string | false | null | undefined
+type Props<K extends keyof HTMLElementTagNameMap> = Partial<Omit<HTMLElementTagNameMap[K], 'style'>> & {
+    style?: string
+    data?: Record<string, string>
+    aria?: Record<string, string>
+}
+
+export const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Props<K> = {}, ...children: Child[]) => {
+    const el = document.createElement(tag)
+    const { style, data, aria, ...rest } = props
+    Object.assign(el, rest)
+    if (style) el.style.cssText = style
+    for (const [k, v] of Object.entries(data ?? {})) el.dataset[k] = v
+    for (const [k, v] of Object.entries(aria ?? {})) el.setAttribute('aria-' + k, v)
+    el.append(...children.filter((c): c is Node | string => !!c || c === ''))
+    return el
+}
+
+/** 24-unit stroke icons. */
+const ICONS = {
+    menu: 'M4 7h16M4 12h16M4 17h16',
+    undo: 'M9 6 4 11l5 5M4 11h10a6 6 0 0 1 0 12h-3',
+    redo: 'M15 6l5 5-5 5M20 11H10a6 6 0 0 0 0 12h3',
+    play: 'M7 4.5v15l12-7.5z',
+    pause: 'M8 5v14M16 5v14',
+    stop: 'M6 6h12v12H6z',
+    layers: 'M12 4 3 9l9 5 9-5zM3 14l9 5 9-5',
+    bolt: 'M13 3 5 14h6l-1 7 8-11h-6z',
+    grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+    close: 'M6 6l12 12M18 6 6 18',
+    plus: 'M12 5v14M5 12h14',
+    minus: 'M5 12h14',
+    up: 'M6 15l6-6 6 6',
+    down: 'M6 9l6 6 6-6',
+    eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+    eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 20 20 4',
+    trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    merge: 'M12 4v14M7 13l5 5 5-5M5 21h14',
+    check: 'M5 13l4 4L19 7',
+    pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+    metronome: 'M9 4h6l4 16H5zM12 15l6-9',
+    full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
+    refresh: 'M20 5v5h-5M20 10a8 8 0 1 0 1 5',
+} as const
+export type IconName = keyof typeof ICONS
+
+export const icon = (name: IconName) => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    s.setAttribute('viewBox', '0 0 24 24')
+    s.setAttribute('class', 'icon')
+    s.setAttribute('aria-hidden', 'true')
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    p.setAttribute('d', ICONS[name])
+    if (name === 'play' || name === 'stop' || name === 'bolt') p.setAttribute('fill', 'currentColor')
+    s.append(p)
+    return s
+}
+
+export const iconButton = (name: IconName, title: string, onclick: (e: MouseEvent) => void, cls = '') =>
+    h('button', { type: 'button', className: 'icon-btn ' + cls, title, aria: { label: title }, onclick }, icon(name))
+
+export const button = (label: string, onclick: () => void, cls = '') => h('button', { type: 'button', className: 'btn ' + cls, onclick }, label)
+
+let toastTimer = 0
+export const toast = (text: string, bad = false) => {
+    document.querySelector('.toast')?.remove()
+    const el = h('div', { className: 'toast' + (bad ? ' bad' : ''), role: 'status' }, text)
+    document.body.append(el)
+    clearTimeout(toastTimer)
+    toastTimer = window.setTimeout(() => el.remove(), bad ? 6000 : 2400)
+}
+
+/** A small question in the middle of the screen. */
+export const ask = (text: string, yes: string, no: string) =>
+    new Promise<boolean>((resolve) => {
+        const close = (v: boolean) => {
+            d.close()
+            d.remove()
+            resolve(v)
+        }
+        const d = h('dialog', { className: 'ask', oncancel: () => close(false) }, h('p', {}, text), h('div', { className: 'row end' }, button(no, () => close(false)), button(yes, () => close(true), 'primary')))
+        document.body.append(d)
+        d.showModal()
+    })
+
+export const pickFile = (accept: string) =>
+    new Promise<File | undefined>((resolve) => {
+        const i = h('input', { type: 'file', accept })
+        i.onchange = () => resolve(i.files?.[0])
+        i.oncancel = () => resolve(undefined)
+        i.click()
+    })

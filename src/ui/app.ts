@@ -1,0 +1,952 @@
+import { AudioEngine } from '../audio/engine'
+import { Editor, Tool, Topic } from '../editor/editor'
+import { Mod, SELECT_MODS, STEPPING_MODS } from '../editor/mods'
+import { t } from '../i18n'
+import { writeLevel } from '../model/write'
+import { gzip } from '../model/entities'
+import { isGrouped, newScore, ofKind } from '../model/types'
+import { drawBackdrop } from '../preview/backdrop'
+import { PREVIEW_ASSETS, Stage } from '../preview/stage'
+import { download, library, SavedFile, Session } from '../store/library'
+import { onSettings, setPortrait, settings } from '../store/settings'
+import { image, loaded, onSprite, RES } from '../timeline/sprites'
+import { keyTargets, TimelineInput } from '../timeline/input'
+import { TimelineView } from '../timeline/view'
+import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './dom'
+import { Choice, closeFans, Fan } from './fan'
+import { PanelId, PANELS } from './panels'
+
+const tl = (n: string) => `${RES}textures/timeline/${n}.png`
+const skin = (n: string) => `${RES}textures/timeline/${settings.noteskin}/${n}.png`
+const bar = (n: string) => `${RES}textures/toolbar/toolbar_${n}.png`
+
+const DIVISIONS = [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192]
+/** Only one of each can be on an object, so arming one drops the other. */
+const FAMILIES: Mod[][] = [
+    ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'hidden'],
+    ['win-perfect', 'win-great', 'win-good'],
+    ['skip', 'hidden'],
+    ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
+    ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
+    ['big+', 'big-', 'small+', 'small-'],
+    ['mark', 'unmark'],
+    ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'],
+]
+const AUDIO_TYPES = 'audio/*,.mp3,.ogg,.opus,.wav,.flac,.m4a'
+
+interface ModFan {
+    fan: Fan
+    mods: Mod[]
+}
+interface Action {
+    id: string
+    label: string
+    keys?: string
+    icon?: IconName
+    text?: string
+    enabled?: boolean
+    run: () => void
+}
+
+export class App {
+    readonly editor = new Editor()
+    readonly audio = new AudioEngine(this.editor)
+    readonly view: TimelineView
+    readonly input: TimelineInput
+    session: Session = { name: '', time: 0, chart: new Blob(), dirty: false, cursor: 0 }
+
+    private canvas = h('canvas')
+    private pvCanvas = h('canvas')
+    private stageEl!: HTMLElement
+    private mid!: HTMLElement
+    private statusEl!: HTMLElement
+    private pasteBar!: HTMLElement
+    private nameEl!: HTMLElement
+    private timeEl!: HTMLElement
+    private playBtn!: HTMLButtonElement
+    private metroBtn!: HTMLButtonElement
+    private undoBtn!: HTMLButtonElement
+    private redoBtn!: HTMLButtonElement
+    private zoomEl!: HTMLElement
+    private seekEl!: HTMLElement
+    private sheet?: { id: PanelId; el: HTMLElement; body: HTMLElement }
+    private onClose: (() => void)[] = []
+    private modFans: ModFan[] = []
+    private toolFan!: Fan
+    private showing: 'timeline' | 'preview' = 'timeline'
+    private stage?: Stage
+    private stageScore?: unknown
+    private lastPreview = ''
+    private heldKeys = new Map<string, Mod[]>()
+    private used = false
+    private sliding = false
+    private pressTick = 0
+    private rebuildTimer = 0
+    private saveTimer = 0
+    private lastAuto = Date.now()
+    private pvImage?: string
+
+    constructor(private root: HTMLElement) {
+        this.view = new TimelineView(this.canvas, this.editor)
+        this.input = new TimelineInput(this.view, this.editor, {
+            editObject: (id) => this.editObject(id),
+            contextMenu: (x, y) => this.contextMenu(x, y),
+            seek: (tick) => this.seek(tick),
+            modUsed: () => this.modUsed(),
+            message: (key) => toast(t(key)),
+        })
+    }
+
+    start() {
+        this.build()
+        this.editor.on((topic) => this.changed(topic))
+        onSettings(() => {
+            this.lastPreview = ''
+            this.view.invalidate()
+            this.refreshBar()
+        })
+        onSprite(() => {
+            this.lastPreview = ''
+            this.view.invalidate()
+        })
+        addEventListener('resize', () => this.layout())
+        new ResizeObserver(() => this.view.resize()).observe(this.canvas)
+        addEventListener('keydown', (e) => this.key(e))
+        addEventListener('keyup', (e) => this.keyUp(e))
+        addEventListener('blur', () => this.dropKeys())
+        addEventListener('pointerdown', () => void this.audio.unlock(), { capture: true, once: true })
+        addEventListener('pagehide', () => void this.persist())
+        document.addEventListener('visibilitychange', () => document.hidden && void this.persist())
+        // Safari still zooms the page on a pinch unless its own event is refused
+        document.addEventListener('gesturestart', (e) => e.preventDefault())
+        addEventListener('dragover', (e) => e.preventDefault())
+        addEventListener('drop', (e) => {
+            e.preventDefault()
+            for (const f of e.dataTransfer?.files ?? []) void (/\.gz$|\.json$/i.test(f.name) ? this.loadChart(f, f.name) : f.type.startsWith('audio') || /\.(mp3|ogg|opus|wav|flac|m4a)$/i.test(f.name) ? this.attachSong(f, f.name) : undefined)
+        })
+        void this.restore()
+        const frame = () => {
+            this.tick()
+            requestAnimationFrame(frame)
+        }
+        frame()
+    }
+
+    // ---- building the page ------------------------------------------------
+
+    private build() {
+        this.modFans = []
+        this.lastTime = -1
+        this.nameEl = h('div', { className: 'name' })
+        this.undoBtn = iconButton('undo', t('undo'), () => this.editor.undo())
+        this.redoBtn = iconButton('redo', t('redo'), () => this.editor.redo())
+        const tab = (id: 'timeline' | 'preview') => h('button', { type: 'button', data: { tab: id }, onclick: () => this.show(id) }, t(id))
+        const top = h('div', { className: 'top' },
+            iconButton('menu', t('web_menu'), () => this.togglePanel('menu')), this.nameEl, this.undoBtn, this.redoBtn,
+            h('div', { className: 'switch' }, tab('timeline'), tab('preview')))
+
+        this.statusEl = h('div', { className: 'status' })
+        this.pasteBar = h('div', { className: 'paste-bar', hidden: true },
+            h('span', { className: 'hint' }, t('web_paste_hint')),
+            button(t('web_place_here'), () => this.editor.confirmPaste(this.input.pasteTick, this.input.pasteLane), 'primary'),
+            iconButton('close', t('cancel'), () => this.editor.cancelPaste()))
+        this.stageEl = this.buildStage()
+        this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.pasteBar, this.stageEl)
+
+        this.root.replaceChildren(top, this.buildLeft(), this.mid, this.buildRight(), this.buildBar())
+        this.layout()
+        this.show(this.showing)
+        this.refresh()
+    }
+
+    private buildLeft() {
+        const img = (n: string) => h('img', { src: n, alt: '', draggable: false })
+        const label = (s: string) => document.createTextNode(s)
+        const c = (id: Mod, text: string, o: Partial<Choice> = {}): Choice => ({ id, label: text, ...o })
+        const left = h('div', { className: 'dock left' })
+        const add = (name: string, face: () => Node, rows: () => Choice[][], mods: Mod[], cross = false) => {
+            const fan: Fan = new Fan({
+                label: () => t(name),
+                face: () => {
+                    const on = mods.filter((m) => this.editor.mods.has(m))
+                    const choice = on.length === 1 && rows().flat().find((x) => x.id === on[0])
+                    return choice ? (choice.img ? img(choice.img) : label(choice.text ?? choice.label)) : face()
+                },
+                rows,
+                cross,
+                side: 'left',
+                hover: (id) => this.fanHover(mods, id as Mod | undefined),
+                choose: (id) => this.fanChoose(mods, id as Mod),
+                tap: () => {
+                    const armed = mods.some((m) => this.editor.mods.has(m))
+                    if (armed) for (const m of mods) this.editor.setMod(m, false)
+                    return armed && !settings.stickyMods
+                },
+            })
+            this.modFans.push({ fan, mods })
+            left.append(fan.el)
+        }
+        add('flick', () => img(skin('timeline_flick_up')), () => [[
+            c('flick-up', t('up'), { img: skin('timeline_flick_up'), color: '#ff5fd0' }),
+            c('flick-left', t('left'), { img: skin('timeline_flick_left'), color: '#ff4040' }),
+            c('flick-down', t('down'), { img: skin('timeline_flick_down'), color: '#9a4dff' }),
+            c('flick-right', t('right'), { img: skin('timeline_flick_right'), color: '#ff9a3a' }),
+        ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right'], true)
+        add('web_window', () => img(tl('early_great')), () => [[
+            c('win-perfect', t('perfect'), { img: tl('early_perfect') }),
+            c('win-great', t('great'), { img: tl('early_great'), color: '#ff4d88' }),
+            c('win-good', t('good'), { img: tl('early_good'), color: '#e0a010' }),
+        ]], ['win-perfect', 'win-great', 'win-good'])
+        add('web_tick', () => img(skin('timeline_hold_step_normal')), () => [[
+            c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
+            c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
+        ]], ['skip', 'hidden'])
+        const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
+            [1, 2, 3, 4, 0].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : n ? `${n}` : t('default')), {
+                ...(n ? { img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]) } : { text: '1' }),
+                color: kind === 'conn' ? '#53d06a' : '#dfe6ff',
+            }))
+        add('web_sfx', () => img(tl('SFX_Alt2')), () => [sounds('sfx'), sounds('conn')], ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'])
+        add('web_values', () => img(skin('speed_change_positive')), () => [
+            [c('small-', '−0.1', { text: '−' }), c('small+', '+0.1', { text: '+' }), c('big-', '−1', { text: '−−' }), c('big+', '+1', { text: '++' })],
+            [
+                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('sub', t('web_sub'), { img: tl('simline_disabled') }),
+                c('mark', t('web_mark'), { img: tl('timeline_question_comment') }), c('unmark', t('web_unmark'), { text: '×' }),
+            ],
+        ], ['big+', 'big-', 'small+', 'small-', 'ease', 'sub', 'mark', 'unmark'])
+        add('web_selection', () => document.createTextNode('▣'), () => [
+            [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { img: tl('timeline_note_drag_indicator'), text: 'Q' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
+            [c('sel-group', t('web_hold_group'), { img: tl('note_grouped_marker') }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '±' })],
+        ], ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'])
+        return left
+    }
+
+    private readonly toolArt: Record<Tool, () => string> = {
+        select: () => bar('select'), tap: () => skin('timeline_tap'), hold: () => skin('timeline_hold_start'), tick: () => skin('timeline_hold_step_normal'),
+        speed: () => skin('speed_change_positive'), skip: () => skin('skip_pos_1x'), nhider: () => skin('hider_note'), chider: () => skin('hider_connector'),
+        sig: () => bar('time_signature'), bpm: () => bar('bpm'), wp: () => '',
+    }
+    private toolName(x: Tool) {
+        return t({ select: 'select', tap: 'tap', hold: 'hold_start', tick: 'web_tick', speed: 'speed_change', skip: 'time_skip', nhider: 'hider', chider: 'connector_hider', sig: 'time_signature', bpm: 'bpm', wp: 'waypoints' }[x])
+    }
+    private buildRight() {
+        const right = h('div', { className: 'dock right' })
+        const tools: Tool[][] = [['select', 'tap', 'hold', 'tick'], ['speed', 'skip', 'nhider', 'chider'], ['sig', 'bpm', 'wp']]
+        const art = (x: Tool) => (this.toolArt[x]() ? { img: this.toolArt[x]() } : { text: '⚑', color: '#e8c95a' })
+        this.toolFan = new Fan({
+            label: () => this.toolName(this.editor.tool),
+            face: () => {
+                const a = art(this.editor.tool)
+                return a.img ? h('img', { src: a.img, alt: '', draggable: false }) : document.createTextNode(a.text!)
+            },
+            rows: () => tools.map((row) => row.map((x) => ({ id: x, label: this.toolName(x), ...art(x) }))),
+            side: 'right',
+            choose: (id) => this.editor.setTool(id as Tool),
+        })
+        const actions = new Fan({
+            label: () => t('web_actions'),
+            face: () => icon('bolt'),
+            rows: () => {
+                const all = this.actions()
+                const pick = (...ids: string[]) => ids.map((id) => all.find((a) => a.id === id)!).map((a) => ({ id: a.id, label: a.label, text: a.text ?? '', disabled: a.enabled === false }))
+                return [
+                    pick('undo', 'redo', 'copy', 'paste'),
+                    pick('cut', 'duplicate', 'flip', 'mirror', 'group', 'ungroup'),
+                    pick('flip_paste', 'flip_duplicate', 'clamp', 'spread', 'align', 'quantize', 'layer', 'estimate'),
+                ]
+            },
+            side: 'right',
+            choose: (id) => this.actions().find((a) => a.id === id)?.run(),
+        })
+        const layers = new Fan({
+            label: () => t('layers'),
+            face: () => icon('layers'),
+            rows: () => [[
+                { id: 'prev', label: t('web_prev_layer'), text: '↓' },
+                { id: 'next', label: t('web_next_layer'), text: '↑' },
+                { id: 'all', label: t('show_all_layers'), text: this.editor.showAll ? '✓' : '∀' },
+                { id: 'menu', label: t('web_layer_menu'), text: '≡' },
+            ]],
+            side: 'right',
+            choose: (id) => {
+                if (id === 'menu') this.openPanel('layers')
+                else if (id === 'all') this.editor.toggleShowAll()
+                else this.editor.setLayer(this.editor.layer + (id === 'next' ? 1 : -1))
+            },
+        })
+        const menu = h('button', { type: 'button', className: 'fan-btn', onclick: () => this.togglePanel('menu') }, h('span', { className: 'face' }, icon('grid')), h('span', { className: 'cap' }, t('web_menu')))
+        right.append(this.toolFan.el, actions.el, layers.el, menu)
+        return right
+    }
+
+    private buildBar() {
+        this.playBtn = iconButton('play', t('toggle_playback'), () => this.togglePlay(), 'play')
+        this.metroBtn = iconButton('metronome', t('metronome'), () => {
+            settings.metronome = !settings.metronome
+            this.audio.applyVolumes()
+        })
+        this.timeEl = h('span', { className: 'time' })
+        this.zoomEl = h('span')
+        const division = h('select', { title: t('custom_division') }, ...[...new Set([...DIVISIONS, settings.division])].sort((a, b) => a - b).map((d) => h('option', { value: String(d), selected: d === settings.division }, '1/' + d)), h('option', { value: '0' }, t('custom').trim() + '…'))
+        division.onchange = () => {
+            let d = +division.value
+            if (!d) {
+                d = Math.min(1920, Math.max(1, Math.round(+(prompt(t('custom_division'), String(settings.division)) ?? 0)) || settings.division))
+                if (![...division.options].some((o) => o.value === String(d))) division.prepend(h('option', { value: String(d) }, '1/' + d))
+                division.value = String(d)
+            }
+            settings.division = d
+            division.blur()
+        }
+        const snap = h('select', { title: t('snap_mode') }, ...(['absolute', 'relative', 'individual'] as const).map((m) => h('option', { value: m, selected: m === settings.snapMode }, t(m === 'individual' ? 'snap_mode_individual_absolute' : 'snap_mode_' + m))))
+        snap.onchange = () => {
+            settings.snapMode = snap.value as typeof settings.snapMode
+            snap.blur()
+        }
+        const measure = h('input', { type: 'number', inputMode: 'numeric', placeholder: t('measure'), title: t('goto_measure'), style: 'width:84px;min-height:30px' })
+        measure.onchange = () => {
+            const m = Math.max(0, Math.round(+measure.value))
+            measure.value = ''
+            measure.blur()
+            this.seek(this.editor.timing.measureToTick(m))
+            this.view.scrollTo(this.editor.cursor)
+        }
+        this.seekEl = h('div', { className: 'seek' }, h('div', { className: 'track' }, h('div', { className: 'fill' })), h('div', { className: 'knob' }))
+        const drag = (e: PointerEvent) => {
+            if (settings.pvLock && this.showing === 'preview') return
+            const r = this.seekEl.getBoundingClientRect()
+            const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
+            const { timing } = this.editor
+            const tick = timing.snap(timing.toTick(p * this.audio.duration), settings.division)
+            this.seek(tick)
+            this.view.scrollTo(tick)
+        }
+        this.seekEl.onpointerdown = (e) => {
+            this.seekEl.setPointerCapture(e.pointerId)
+            this.seekEl.onpointermove = drag
+            drag(e)
+        }
+        this.seekEl.onpointerup = this.seekEl.onpointercancel = () => (this.seekEl.onpointermove = null)
+        return h('div', { className: 'bar' },
+            this.seekEl,
+            h('div', { className: 'line' },
+                this.playBtn, iconButton('stop', t('stop'), () => this.stop()), this.timeEl, division, snap,
+                h('div', { className: 'group' },
+                    iconButton('minus', t('zoom') + ' −', () => this.input.zoomTo(settings.zoom / 1.25)), this.zoomEl,
+                    iconButton('plus', t('zoom') + ' +', () => this.input.zoomTo(settings.zoom * 1.25))),
+                this.metroBtn, measure))
+    }
+
+    private buildStage() {
+        const grab = h('div', { className: 'grab' })
+        const size = h('div', { className: 'size' })
+        const el = h('div', { className: 'stage', hidden: true }, this.pvCanvas, grab, size,
+            h('div', { className: 'tools' },
+                iconButton('lock', t('web_lock'), () => {
+                    settings.pvLock = !settings.pvLock
+                    this.refreshBar()
+                }, 'lock'),
+                iconButton('full', t('web_fullscreen'), () => {
+                    if (document.fullscreenElement) void document.exitFullscreen()
+                    else void el.requestFullscreen?.()
+                })))
+        // The pane keeps its place as fractions, so it survives a resize
+        const move = (target: HTMLElement, change: (dx: number, dy: number, from: [number, number, number]) => [number, number, number]) => {
+            target.onpointerdown = (e) => {
+                target.setPointerCapture(e.pointerId)
+                const from = [...settings.pvBox] as [number, number, number]
+                const r = this.mid.getBoundingClientRect()
+                target.onpointermove = (m) => {
+                    settings.pvBox = change((m.clientX - e.clientX) / r.width, (m.clientY - e.clientY) / r.height, from)
+                    this.layoutStage()
+                }
+            }
+            target.onpointerup = target.onpointercancel = () => (target.onpointermove = null)
+        }
+        move(grab, (dx, dy, [x, y, w]) => [x + dx, y + dy, w])
+        move(size, (dx, _, [x, y, w]) => [x, y, Math.min(1, Math.max(0.2, w + dx))])
+        // Dragging or turning the wheel over the full preview scrubs through the song
+        let scrub: { y: number; time: number; moved: boolean } | undefined
+        this.pvCanvas.onpointerdown = (e) => {
+            this.pvCanvas.setPointerCapture(e.pointerId)
+            scrub = { y: e.clientX, time: this.now, moved: false }
+        }
+        this.pvCanvas.onpointermove = (e) => {
+            if (!scrub || settings.pvLock) return
+            const d = e.clientX - scrub.y
+            if (Math.abs(d) > 8) scrub.moved = true
+            if (scrub.moved) this.seekTime(scrub.time + d / 90)
+        }
+        this.pvCanvas.onpointerup = () => {
+            if (scrub && !scrub.moved && !settings.pvLock) this.togglePlay()
+            scrub = undefined
+        }
+        this.pvCanvas.onwheel = (e) => {
+            e.preventDefault()
+            if (!settings.pvLock) this.seekTime(this.now - Math.sign(e.deltaY) * (e.shiftKey ? 1 : 0.25))
+        }
+        return el
+    }
+
+    layout() {
+        const portrait = innerHeight > innerWidth
+        const bottom = settings.layout === 'bottom' || (settings.layout === 'auto' && portrait)
+        setPortrait(portrait)
+        this.root.className = bottom ? 'bottom' : 'rails'
+        closeFans()
+        this.layoutStage()
+        this.view.resize()
+    }
+    layoutStage() {
+        const float = settings.pvFloating && this.showing === 'timeline'
+        this.stageEl.classList.toggle('float', float)
+        this.stageEl.hidden = this.showing === 'timeline' && !float
+        if (float) {
+            const [x, y, w] = settings.pvBox
+            const r = this.mid.getBoundingClientRect()
+            const width = r.width * w
+            const height = (width * 9) / 16
+            Object.assign(this.stageEl.style, {
+                width: width + 'px',
+                left: Math.min(r.width - 40, Math.max(0, x * r.width)) + 'px',
+                top: Math.min(r.height - Math.min(40, height), Math.max(0, y * r.height)) + 'px',
+                opacity: String(settings.pvOpacity),
+            })
+        } else this.stageEl.style.cssText = ''
+        this.lastPreview = ''
+    }
+    show(what: 'timeline' | 'preview') {
+        this.showing = what
+        for (const b of this.root.querySelectorAll<HTMLElement>('.switch button')) b.classList.toggle('on', b.dataset.tab === what)
+        this.input.cancel()
+        this.layoutStage()
+        if (what === 'timeline') this.view.scrollTo(this.editor.cursor)
+    }
+    rebuild(reopen?: PanelId) {
+        this.closePanel()
+        this.build()
+        if (reopen) this.openPanel(reopen)
+    }
+
+    // ---- keeping the page up to date ----------------------------------------
+
+    private changed(topic: Topic) {
+        if (topic === 'score') {
+            if (this.audio.playing) {
+                clearTimeout(this.rebuildTimer)
+                this.rebuildTimer = window.setTimeout(() => this.audio.playing && this.audio.rebuild(), 120)
+            }
+        }
+        if (topic === 'file') this.touchSession()
+        if (topic === 'mods') for (const { fan, mods } of this.modFans) {
+            fan.el.classList.toggle('armed', mods.some((m) => this.editor.mods.has(m)))
+            fan.refresh()
+        }
+        if (topic === 'tool') this.toolFan.refresh()
+        if (topic === 'clip') this.pasteBar.hidden = !this.editor.pasting
+        this.view.invalidate()
+        this.refresh()
+        const panel = this.sheet && PANELS[this.sheet.id]
+        if (panel?.refresh?.includes(topic as 'score') && !this.input.busy) this.renderPanel()
+    }
+    private refresh() {
+        const { editor } = this
+        this.nameEl.textContent = editor.fileName || t('new_chart')
+        this.nameEl.classList.toggle('dirty', editor.dirty)
+        this.undoBtn.disabled = !editor.undoLabel
+        this.redoBtn.disabled = !editor.redoLabel
+        const chips = [
+            h('span', {}, this.toolName(editor.tool)),
+            h('span', {}, editor.showAll ? t('show_all_layers') : editor.score.layers[editor.layer]?.name),
+            ...[...editor.mods].map((m) => h('span', { className: 'armed' }, this.modName(m))),
+            editor.sel.size ? h('span', { className: 'count' }, `${editor.sel.size} ${t('web_selected')}`) : '',
+        ]
+        this.statusEl.replaceChildren(...chips.filter((c) => c !== ''))
+        this.refreshBar()
+    }
+    private modName(m: Mod) {
+        const [family, arg] = m.split('-')
+        const names: Partial<Record<Mod, string>> = {
+            'sel-toggle': 'web_toggle', 'sel-box': 'web_box', 'sel-group': 'web_hold_group', 'sel-group-toggle': 'web_hold_group_toggle',
+            reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
+        }
+        if (names[m]) return t(names[m]!)
+        if (family === 'flick') return t('flick_' + arg)
+        if (family === 'win') return t(arg)
+        if (family === 'sfx' || family === 'conn') return `${t(family === 'sfx' ? 'web_sfx' : 'web_connector')}: ${arg === '0' ? t('default') : arg === '1' ? t('web_mute') : arg}`
+        return ({ 'big+': '+1', 'big-': '−1', 'small+': '+0.1', 'small-': '−0.1' } as Record<string, string>)[m]
+    }
+    refreshBar() {
+        if (!this.zoomEl) return
+        this.zoomEl.textContent = Math.round(settings.zoom * 100) + '%'
+        this.metroBtn.classList.toggle('on', settings.metronome)
+        this.stageEl.querySelector('.lock')?.classList.toggle('on', settings.pvLock)
+        const total = this.audio.duration
+        this.seekEl.querySelectorAll('i').forEach((i) => i.remove())
+        for (const w of ofKind(this.editor.score, 'wp')) this.seekEl.append(h('i', { style: `left:${(this.editor.timing.toSec(w.tick) / total) * 100}%` }))
+        this.seekLength = total
+    }
+    private seekLength = 1
+
+    get now() {
+        return this.audio.playing ? this.audio.time : this.editor.timing.toSec(this.editor.cursor)
+    }
+    private lastTime = -1
+    private tick() {
+        const { audio, editor, view } = this
+        const now = this.now
+        if (audio.playing) {
+            editor.cursor = editor.timing.toTick(now)
+            view.playing = true
+            if (this.showing === 'timeline') {
+                if (settings.followCursor && !this.input.busy) view.scroll = editor.cursor
+                view.invalidate()
+            }
+            if (now > this.seekLength) this.pause()
+        } else view.playing = false
+        if (now !== this.lastTime) {
+            this.lastTime = now
+            const m = Math.floor(now / 60)
+            this.timeEl.textContent = `${m}:${(now % 60).toFixed(2).padStart(5, '0')}`
+            const p = Math.min(100, (now / this.seekLength) * 100) + '%'
+            ;(this.seekEl.querySelector('.fill') as HTMLElement).style.width = p
+            ;(this.seekEl.querySelector('.knob') as HTMLElement).style.left = p
+        }
+        if (!this.stageEl.hidden) this.drawPreview(now)
+    }
+    private drawPreview(now: number) {
+        const { width, height } = this.pvCanvas.getBoundingClientRect()
+        const dpr = Math.min(2, devicePixelRatio || 1)
+        const key = [now, width, height, this.editor.score === this.stageScore, this.pvImage].join()
+        if (key === this.lastPreview || !width) return
+        if (this.stageScore !== this.editor.score) {
+            this.stage = new Stage(this.editor.score)
+            this.stageScore = this.editor.score
+        }
+        this.lastPreview = [now, width, height, true, this.pvImage].join()
+        const [w, hh] = [Math.round(width * dpr), Math.round(height * dpr)]
+        if (this.pvCanvas.width !== w || this.pvCanvas.height !== hh) Object.assign(this.pvCanvas, { width: w, height: hh })
+        const ctx = this.pvCanvas.getContext('2d')!
+        if (this.stageEl.classList.contains('float')) ctx.clearRect(0, 0, w, hh)
+        drawBackdrop(ctx, w, hh, settings.pvBackground ? image(this.pvImage ?? 'textures/preview/default_bg.jpg') : undefined)
+        this.stage!.draw(ctx, w, hh, now)
+    }
+
+    // ---- panels -------------------------------------------------------------
+
+    openPanel(id: PanelId) {
+        this.closePanel()
+        const body = h('div', { className: 'body' })
+        const el = h('section', { className: 'sheet', aria: { label: PANELS[id].title() } },
+            h('header', {}, h('h2', {}, PANELS[id].title()), iconButton('close', t('web_close'), () => this.closePanel())), body)
+        this.sheet = { id, el, body }
+        this.mid.append(el)
+        // On a phone the sheet may cover the picture, so it hangs over the whole page there
+        if (this.root.className === 'bottom') this.root.append(el)
+        this.renderPanel(true)
+    }
+    togglePanel(id: PanelId) {
+        if (this.sheet?.id === id) this.closePanel()
+        else this.openPanel(id)
+    }
+    closePanel() {
+        for (const f of this.onClose.splice(0)) f()
+        this.sheet?.el.remove()
+        this.sheet = undefined
+    }
+    onPanelClose(fn: () => void) {
+        this.onClose.push(fn)
+    }
+    private renderPanel(force = false) {
+        if (!this.sheet) return
+        const { id, body } = this.sheet
+        const active = document.activeElement
+        // Leave a field alone while someone is typing in it
+        if (!force && active && body.contains(active) && /INPUT|TEXTAREA/.test(active.tagName) && (active as HTMLInputElement).type !== 'checkbox') {
+            active.addEventListener('blur', () => setTimeout(() => this.renderPanel()), { once: true })
+            return
+        }
+        for (const f of this.onClose.splice(0)) f()
+        const { scrollTop } = body
+        body.replaceChildren(...PANELS[id].body(this).filter((n): n is Node | string => !!n))
+        body.scrollTop = scrollTop
+    }
+    editObject(id: number) {
+        this.editor.select([id])
+        this.openPanel('properties')
+        const first = this.sheet?.body.querySelector<HTMLInputElement>('input[type=number], input[type=text]')
+        if (matchMedia('(pointer: fine)').matches) first?.select()
+    }
+
+    // ---- modifiers from fans --------------------------------------------------
+
+    private exclusive(mod: Mod) {
+        for (const f of FAMILIES) if (f.includes(mod)) for (const m of f) if (m !== mod) this.editor.setMod(m, false)
+    }
+    /** While a finger rests on a choice it works like a held key. */
+    private fanHover(mods: Mod[], id?: Mod) {
+        if (settings.stickyMods) return
+        this.sliding = !!id
+        if (!id) return void mods.forEach((m) => this.editor.setMod(m, false))
+        this.used = this.oneShot = false
+        for (const m of mods) this.editor.setMod(m, m === id)
+    }
+    private fanChoose(mods: Mod[], id: Mod) {
+        const { editor } = this
+        if (settings.stickyMods) {
+            const on = !editor.mods.has(id)
+            if (on) this.exclusive(id)
+            return editor.setMod(id, on)
+        }
+        const used = this.used
+        this.used = false
+        if (used) return
+        const editing = !SELECT_MODS.has(id)
+        if (editing && editor.sel.size) return void editor.apply([...editor.sel], [id])
+        // Nothing was tapped yet: keep it ready. Edits last for one tap, selecting until switched off
+        for (const m of mods) editor.setMod(m, false)
+        for (const m of [...editor.mods]) editor.setMod(m, false)
+        editor.setMod(id, true)
+        this.oneShot = editing
+    }
+    private oneShot = false
+    private modUsed() {
+        if (this.sliding) this.used = true
+        if (!this.oneShot || settings.stickyMods) return
+        this.oneShot = false
+        queueMicrotask(() => this.editor.clearMods())
+    }
+
+    // ---- actions --------------------------------------------------------------
+
+    private actions(): Action[] {
+        const { editor } = this
+        const any = editor.selected.some(isGrouped)
+        const keep = (clip: ReturnType<Editor['copy']>) => clip && void library.addClip(clip)
+        return [
+            { id: 'undo', label: t('undo'), keys: 'Ctrl+Z', text: '↶', enabled: !!editor.undoLabel, run: () => editor.undo() },
+            { id: 'redo', label: t('redo'), keys: 'Ctrl+Y', text: '↷', enabled: !!editor.redoLabel, run: () => editor.redo() },
+            { id: 'cut', label: t('cut'), keys: 'Ctrl+X', text: '✂', enabled: any, run: () => keep(editor.cut()) },
+            { id: 'copy', label: t('copy'), keys: 'Ctrl+C', text: '⧉', enabled: any, run: () => keep(editor.copy()) },
+            { id: 'paste', label: t('paste'), keys: 'Ctrl+V', text: '▼', enabled: !!editor.clip, run: () => editor.startPaste() },
+            { id: 'flip_paste', label: t('flip_paste'), keys: 'Ctrl+Shift+V', text: '⇄▼', enabled: !!editor.clip, run: () => editor.startPaste(true) },
+            { id: 'duplicate', label: t('duplicate'), keys: 'Ctrl+D', text: '×2', enabled: any, run: () => editor.duplicate() },
+            { id: 'flip_duplicate', label: t('flip_duplicate'), keys: 'Ctrl+Shift+D', text: '⇄2', enabled: any, run: () => editor.duplicate(true) },
+            { id: 'flip', label: t('flip'), keys: 'Ctrl+F', text: '⇄', enabled: any, run: () => editor.flip() },
+            { id: 'mirror', label: t('mirror'), keys: 'Ctrl+Shift+F', text: '◂|▸', enabled: any, run: () => editor.mirror() },
+            { id: 'clamp', label: t('clamp'), keys: 'X', text: '▸◂', enabled: any, run: () => editor.squeeze(-1) },
+            { id: 'spread', label: t('spread'), keys: 'C', text: '◂ ▸', enabled: any, run: () => editor.squeeze(1) },
+            { id: 'align', label: t('align'), keys: 'Ctrl+Shift+A', text: '⟋', enabled: any, run: () => editor.align() },
+            { id: 'quantize', label: t('quantize'), keys: 'Ctrl+Q', text: '#', enabled: any, run: () => editor.quantize() },
+            { id: 'layer', label: t('layer') + '…', text: '⇅', enabled: any, run: () => this.openPanel('moveLayer') },
+            { id: 'group', label: t('group'), keys: 'Ctrl+G', text: '[ ]', enabled: any, run: () => editor.group() || toast(t('web_group_hint')) },
+            { id: 'ungroup', label: t('ungroup'), keys: 'Ctrl+Shift+G', text: '] [', enabled: editor.selected.some((o) => isGrouped(o) && o.sub), run: () => editor.ungroup() },
+            { id: 'estimate', label: t('web_estimate'), text: '♩=', run: () => this.openPanel('bpm') },
+            { id: 'delete', label: t('delete'), keys: 'Del', enabled: editor.sel.size > 0, run: () => editor.remove() },
+        ]
+    }
+    private contextMenu(x: number, y: number) {
+        document.querySelector('.menu')?.remove()
+        const all = this.actions()
+        const menu = h('div', { className: 'menu', role: 'menu' }, ...all.filter((a) => a.id !== 'undo' && a.id !== 'redo').map((a) =>
+            h('button', { type: 'button', disabled: a.enabled === false, onclick: () => (close(), a.run()) }, a.label, h('kbd', {}, a.keys ?? ''))))
+        const close = () => {
+            menu.remove()
+            removeEventListener('pointerdown', outside, true)
+        }
+        const outside = (e: PointerEvent) => !menu.contains(e.target as Node) && close()
+        document.body.append(menu)
+        const r = menu.getBoundingClientRect()
+        menu.style.left = Math.min(x, innerWidth - r.width - 6) + 'px'
+        menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px'
+        setTimeout(() => addEventListener('pointerdown', outside, true))
+    }
+
+    // ---- keyboard ---------------------------------------------------------------
+
+    private keyMods(e: KeyboardEvent): Mod[] | undefined {
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        const f = /^F([1-5])$/.exec(e.key)
+        if (f) return [`${e.shiftKey ? 'conn' : 'sfx'}-${+f[1] % 5}` as Mod]
+        return ({
+            KeyW: ['flick-up', 'big+'], KeyA: ['flick-left', 'small-'], KeyS: ['flick-down', 'big-'], KeyD: ['flick-right', 'small+'],
+            KeyE: ['win-perfect'], KeyR: ['win-great'], KeyG: ['win-good'], KeyF: ['hidden'], KeyT: ['skip'],
+            KeyQ: ['reset'], KeyY: ['ease'], KeyZ: ['sub'], KeyM: ['mark'], KeyN: ['unmark'],
+        } as Record<string, Mod[]>)[this.letter(e)]
+    }
+    /** Letters follow the layout (Y and Z trade places on some), positions only where there is no Latin letter. */
+    private letter(e: KeyboardEvent) {
+        return /^[a-z]$/i.test(e.key) ? 'Key' + e.key.toUpperCase() : e.code
+    }
+    private key(e: KeyboardEvent) {
+        const target = e.target as HTMLElement
+        if (/INPUT|TEXTAREA|SELECT/.test(target.tagName) && (target as HTMLInputElement).type !== 'checkbox' && (target as HTMLInputElement).type !== 'range') return
+        if (document.querySelector('dialog[open]')) return
+        const { editor } = this
+        const ctrl = e.ctrlKey || e.metaKey
+        const letter = this.letter(e)
+        const run = (id: string) => this.actions().find((a) => a.id === id && a.enabled !== false)?.run()
+
+        const mods = this.keyMods(e)
+        if (mods) {
+            e.preventDefault()
+            const steps = mods.filter((m) => STEPPING_MODS.has(m) && m !== 'mark')
+            if (e.repeat && !steps.length) return
+            if (!e.repeat) {
+                this.oneShot = false
+                this.heldKeys.set(e.code, mods)
+                for (const m of mods) editor.setMod(m, true)
+            }
+            const ids = keyTargets(editor, this.input.hovered())
+            if (ids.length && !this.input.busy) {
+                editor.apply(ids, e.repeat ? steps : mods)
+                for (const id of ids) for (const m of mods) this.input.stepped.add(m + id)
+            }
+            return
+        }
+        const combo = (ctrl ? 'C+' : '') + (e.shiftKey ? 'S+' : '') + letter
+        const map: Record<string, () => void> = {
+            'C+KeyZ': () => editor.undo(), 'C+S+KeyZ': () => editor.redo(), 'C+KeyY': () => editor.redo(),
+            'C+KeyC': () => run('copy'), 'C+KeyX': () => run('cut'), 'C+KeyV': () => run('paste'), 'C+S+KeyV': () => run('flip_paste'),
+            'C+KeyD': () => run('duplicate'), 'C+S+KeyD': () => run('flip_duplicate'), 'C+KeyF': () => run('flip'), 'C+S+KeyF': () => run('mirror'),
+            'C+S+KeyA': () => run('align'), 'C+KeyA': () => editor.selectAll(), 'C+KeyG': () => run('group'), 'C+S+KeyG': () => run('ungroup'), 'C+KeyQ': () => run('quantize'),
+            KeyX: () => run('clamp'), KeyC: () => run('spread'),
+            'C+KeyS': () => void this.saveChart(), 'C+S+KeyS': () => void this.saveChart(), 'C+KeyO': () => void this.openChart(), 'C+KeyN': () => void this.newChart(), 'C+Comma': () => this.togglePanel('settings'),
+            Tab: () => editor.setLayer(editor.layer + 1), 'S+Tab': () => editor.setLayer(editor.layer - 1), 'C+Tab': () => editor.toggleShowAll(), Backquote: () => editor.toggleShowAll(),
+            Space: () => this.togglePlay(), Backspace: () => this.stop(), Delete: () => editor.remove(),
+            Escape: () => {
+                if (editor.pasting) editor.cancelPaste()
+                else if (this.input.busy) this.input.cancel()
+                else if (this.sheet) this.closePanel()
+                else {
+                    editor.setTool('select')
+                    editor.clearMods()
+                }
+            },
+            ArrowUp: () => this.step(1), ArrowDown: () => this.step(-1), 'C+ArrowUp': () => this.jumpComment(1), 'C+ArrowDown': () => this.jumpComment(-1),
+            PageUp: () => this.jumpWaypoint(1), PageDown: () => this.jumpWaypoint(-1),
+            ArrowLeft: () => this.showing === 'preview' && this.seekTime(this.now - 1), ArrowRight: () => this.showing === 'preview' && this.seekTime(this.now + 1),
+        }
+        const tools: Tool[] = ['tap', 'hold', 'tick', 'speed', 'skip', 'nhider', 'chider', 'bpm', 'sig', 'wp']
+        const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)
+        const action = map[combo] ?? (digit && !ctrl && !e.shiftKey ? () => editor.setTool(tools[(+digit[1] + 9) % 10]) : undefined)
+        if (!action) return
+        // Buttons keep Space and Enter for themselves
+        if (target.tagName === 'BUTTON' && letter === 'Space') target.blur()
+        e.preventDefault()
+        action()
+    }
+    private keyUp(e: KeyboardEvent) {
+        const mods = this.heldKeys.get(e.code)
+        if (!mods) return
+        this.heldKeys.delete(e.code)
+        for (const m of mods) this.editor.setMod(m, false)
+    }
+    private dropKeys() {
+        for (const mods of this.heldKeys.values()) for (const m of mods) this.editor.setMod(m, false)
+        this.heldKeys.clear()
+    }
+    private step(by: 1 | -1) {
+        const { timing, cursor } = this.editor
+        this.seek(timing.snap(cursor + by * 1.01, settings.division, by > 0 ? 'ceil' : 'floor'))
+        this.view.reveal(this.editor.cursor)
+    }
+    private jumpTo(ticks: number[], by: 1 | -1) {
+        const { cursor } = this.editor
+        const next = ticks.filter((x) => (by > 0 ? x > cursor : x < cursor)).sort((a, b) => (a - b) * by)[0]
+        if (next === undefined) return
+        this.seek(next)
+        this.view.scrollTo(next)
+    }
+    private jumpComment(by: 1 | -1) {
+        this.jumpTo([...this.editor.score.objs.values()].filter((o) => isGrouped(o) && o.marker).map((o) => o.tick), by)
+    }
+    private jumpWaypoint(by: 1 | -1) {
+        this.jumpTo(ofKind(this.editor.score, 'wp').map((w) => w.tick), by)
+    }
+
+    // ---- playback -----------------------------------------------------------------
+
+    seek(tick: number) {
+        const playing = this.audio.playing
+        this.editor.setCursor(tick)
+        if (playing) void this.audio.play(this.editor.timing.toSec(this.editor.cursor))
+    }
+    private seekTime(sec: number) {
+        this.seek(this.editor.timing.toTick(Math.min(this.seekLength, Math.max(0, sec))))
+    }
+    togglePlay() {
+        if (this.audio.playing) return this.pause()
+        this.pressTick = this.editor.cursor
+        this.playBtn.replaceChildren(icon('pause'))
+        void this.audio.play(this.now)
+    }
+    pause() {
+        if (!this.audio.playing) return
+        this.audio.stop()
+        this.playBtn.replaceChildren(icon('play'))
+        this.editor.setCursor(settings.returnOnPause ? this.pressTick : this.editor.timing.toTick(this.audio.time))
+        if (this.showing === 'timeline') this.view.reveal(this.editor.cursor)
+    }
+    stop() {
+        this.pause()
+        this.seek(0)
+        this.view.scrollTo(0)
+    }
+    setRate(rate: number) {
+        if (this.audio.playing) void this.audio.play(this.now, rate)
+        else this.audio.rate = rate
+    }
+
+    // ---- files ----------------------------------------------------------------------
+
+    private async restore() {
+        try {
+            const s = await library.session()
+            if (!s) return this.editor.load(newScore(), '')
+            this.session = s
+            await this.editor.open(s.chart, s.name)
+            this.editor.dirty = s.dirty
+            this.editor.setCursor(s.cursor ?? 0)
+            this.view.scrollTo(this.editor.cursor)
+            const song = s.musicId && (await library.music(s.musicId))
+            if (song) await this.setSong(song)
+            this.refresh()
+        } catch (e) {
+            console.warn('Could not restore the last session', e)
+            this.editor.load(newScore(), '')
+        }
+    }
+    touchSession() {
+        clearTimeout(this.saveTimer)
+        this.saveTimer = window.setTimeout(() => void this.persist(), 1200)
+    }
+    /** Remembers the open chart, so a reload or a closed tab loses nothing. */
+    private async persist() {
+        clearTimeout(this.saveTimer)
+        const { editor } = this
+        if (this.input.busy) return this.touchSession()
+        try {
+            const chart = await gzip(JSON.stringify(writeLevel(editor.score, settings.density)))
+            this.session = { ...this.session, name: editor.fileName, time: Date.now(), chart, dirty: editor.dirty, cursor: Math.round(editor.cursor) }
+            await library.saveSession(this.session)
+            if (editor.dirty && Date.now() - this.lastAuto > settings.autosaveMinutes * 60_000) {
+                this.lastAuto = Date.now()
+                await library.addAutosave({ ...this.saved(chart), name: this.base() + '_autosave.gz' })
+            }
+        } catch (e) {
+            if ((e as Error)?.name === 'QuotaExceededError') toast(t('web_storage_full'), true)
+        }
+    }
+    private base() {
+        return (this.editor.fileName || 'Chart').replace(/(_autosave)?\.gz$/i, '')
+    }
+    private saved(chart: Blob): SavedFile {
+        return { name: this.base() + '.gz', time: Date.now(), chart, musicId: this.session.musicId, musicName: this.session.musicName }
+    }
+    rename(name: string) {
+        this.editor.fileName = name.trim().replace(/\.gz$/i, '') + '.gz'
+        this.editor.emit('file')
+    }
+    /** Keeps the chart that is about to be replaced. */
+    private async shelve() {
+        this.pause()
+        if (this.editor.score.objs.size > 2 || this.session.musicId) await library.addRecent(this.saved(await this.editor.save())).catch(() => undefined)
+    }
+    async newChart() {
+        if (this.editor.dirty && !(await ask(t('web_unsaved_new'), t('new'), t('cancel')))) return
+        await this.shelve()
+        await this.setSong(undefined)
+        this.session = { name: '', time: 0, chart: new Blob(), dirty: false, cursor: 0 }
+        this.editor.load(newScore(), '')
+        this.view.scrollTo(0)
+        this.closePanel()
+    }
+    async openChart() {
+        const f = await pickFile('.gz,.json,application/gzip,application/x-gzip')
+        if (f) await this.loadChart(f, f.name)
+    }
+    private async loadChart(f: Blob, name: string, song?: SavedFile) {
+        await this.shelve()
+        try {
+            await this.editor.open(f, name.replace(/_autosave(?=\.gz$)/i, ''))
+        } catch (e) {
+            return toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
+        }
+        // The file does not name its song, but this browser may know it
+        const known = song ?? (await library.recent()).find((r) => r.name === this.editor.fileName)
+        this.session = { name: this.editor.fileName, time: 0, chart: f, dirty: false, cursor: 0, musicId: known?.musicId, musicName: known?.musicName }
+        const music = known?.musicId && (await library.music(known.musicId))
+        if (!music) this.session.musicId = this.session.musicName = undefined
+        await this.setSong(music || undefined)
+        this.view.scrollTo(0)
+        this.closePanel()
+        this.touchSession()
+        this.refresh()
+    }
+    openSaved(f: SavedFile) {
+        return this.loadChart(f.chart, f.name, f)
+    }
+    async saveChart() {
+        const chart = await this.editor.save()
+        const name = this.base() + '.gz'
+        this.editor.fileName = name
+        download(chart, name)
+        this.editor.markSaved()
+        await library.addRecent(this.saved(chart)).catch(() => undefined)
+        toast(t('web_saved'))
+    }
+    async openMusic() {
+        const f = await pickFile(AUDIO_TYPES)
+        if (f) await this.attachSong(f, f.name)
+    }
+    private async attachSong(f: Blob, name: string, original?: { id?: string; name?: string }) {
+        try {
+            await this.setSong(f)
+        } catch {
+            return toast(t('error_load_music_file'), true)
+        }
+        try {
+            this.session.musicId = await library.addMusic(f, name)
+        } catch {
+            this.session.musicId = undefined
+            toast(t('web_storage_full'), true)
+        }
+        this.session.musicName = name
+        this.session.originalId = original?.id
+        this.session.originalName = original?.name
+        this.session.cut = undefined
+        this.editor.emit('file')
+    }
+    private async setSong(f: Blob | undefined) {
+        this.pause()
+        await this.audio.setMusic(f)
+        this.view.peaks = this.audio.peaks()
+        this.view.invalidate()
+        this.refreshBar()
+    }
+    replaceSong(f: Blob, name: string) {
+        const { musicId, musicName, originalId, originalName } = this.session
+        return this.attachSong(f, name, { id: originalId ?? musicId, name: originalName ?? musicName })
+    }
+    async restoreSong() {
+        const { originalId, originalName } = this.session
+        const f = originalId && (await library.music(originalId))
+        if (f) await this.attachSong(f, originalName ?? 'song')
+    }
+    setBackground(where: 'preview' | 'timeline', f: File) {
+        const url = URL.createObjectURL(f)
+        if (where === 'preview') this.pvImage = url
+        else this.view.backgroundUrl = url
+        this.lastPreview = ''
+        this.view.invalidate()
+    }
+    async screenshot() {
+        await loaded(PREVIEW_ASSETS())
+        const c = h('canvas', { width: 1920, height: 1080 })
+        const ctx = c.getContext('2d')!
+        drawBackdrop(ctx, 1920, 1080, settings.pvBackground ? image(this.pvImage ?? 'textures/preview/default_bg.jpg') : undefined)
+        new Stage(this.editor.score).draw(ctx, 1920, 1080, this.now)
+        c.toBlob((b) => b && download(b, `${this.base()} ${this.timeEl.textContent!.replace(':', '.')}.png`))
+    }
+}

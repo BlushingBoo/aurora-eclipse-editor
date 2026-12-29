@@ -1,0 +1,622 @@
+import { Editor } from '../editor/editor'
+import { simlineIcon } from '../editor/mods'
+import { gridStep } from '../model/tempo'
+import {
+    byTickLane, GroupedObj, Hider, isGrouped, isTiming, Note, Obj, outlineNeighbours, Score, Sfx, SpeedChange, TimeSkip,
+} from '../model/types'
+import { simlines } from '../model/write'
+import { settings } from '../store/settings'
+import { image, sprite } from './sprites'
+
+export interface Box {
+    x0: number
+    x1: number
+    tick0: number
+    tick1: number
+}
+export interface Ghost {
+    objs: Obj[]
+    holds: [Note, Note][]
+    /** Snapped row to highlight. */
+    tick?: number
+    lane?: number
+}
+
+const PX_PER_BEAT = 96
+/** Colors of MMW4A's connector sprites. */
+const CONNECTOR: Record<Sfx, string> = {
+    0: 'rgb(135 255 119 / 0.39)',
+    1: 'rgb(255 0 0 / 0.39)',
+    2: 'rgb(238 163 0 / 0.39)',
+    3: 'rgb(0 212 255 / 0.39)',
+    4: 'rgb(184 126 255 / 0.39)',
+}
+const TIMING_COLOR = { wp: '#e8c95a', sig: '#7fd6c8', bpm: '#ff9ec4' }
+const FONT = '"Noto Sans", "Noto Sans JP", "Noto Sans KR", system-ui, sans-serif'
+
+/** Draws the lane field. Knows where things are on screen, but not what taps mean. */
+export class TimelineView {
+    readonly ctx: CanvasRenderingContext2D
+    width = 1
+    height = 1
+    /** Tick at the anchor line, three quarters down the screen. */
+    scroll = 0
+    box?: Box
+    ghost?: Ghost
+    hover?: { tick: number; lane: number }
+    backgroundUrl?: string
+    peaks?: { data: Float32Array; perSec: number }
+    playing = false
+
+    private rows: Obj[] = []
+    private score?: Score
+    private eased = new Map<number, string>()
+    private stacked = new Set<number>()
+    private pairs: [Note, Note][] = []
+    private queued = false
+
+    constructor(readonly canvas: HTMLCanvasElement, readonly editor: Editor) {
+        this.ctx = canvas.getContext('2d')!
+    }
+
+    // ---- geometry -------------------------------------------------------
+
+    resize() {
+        const r = this.canvas.getBoundingClientRect()
+        const dpr = Math.min(3, window.devicePixelRatio || 1)
+        this.width = Math.max(1, r.width)
+        this.height = Math.max(1, r.height)
+        this.canvas.width = Math.round(this.width * dpr)
+        this.canvas.height = Math.round(this.height * dpr)
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        this.invalidate()
+    }
+    get anchorY() {
+        return this.height * 0.75
+    }
+    get pxPerTick() {
+        return (PX_PER_BEAT * settings.zoom) / 480
+    }
+    /** Width of the smallest column on screen: a lane, or half of one. */
+    get column() {
+        const span = this.editor.maxLane * 2
+        return this.width / (settings.sublanes ? span * 2 + 1 : span + 1)
+    }
+    /** Width between two whole lanes. */
+    get laneWidth() {
+        return settings.sublanes ? this.column * 2 : this.column
+    }
+    /** Base size of a note. MMW4A draws notes 1.75 columns wide. */
+    get unit() {
+        return Math.min(64, Math.max(20, this.column)) * settings.noteSize
+    }
+    x(lane: number) {
+        return this.width / 2 + lane * this.laneWidth
+    }
+    y(tick: number) {
+        return this.anchorY - (tick - this.scroll) * this.pxPerTick
+    }
+    laneAt(x: number) {
+        return (x - this.width / 2) / this.laneWidth
+    }
+    tickAt(y: number) {
+        return this.scroll + (this.anchorY - y) / this.pxPerTick
+    }
+    /** Where the outline of a hold passes a skip mid. */
+    outlineLane(n: Note) {
+        const around = n.step === 'skip' && outlineNeighbours(this.editor.score, n)
+        if (!around) return n.lane
+        const [a, b] = around
+        const t = this.editor.timing
+        const [ta, tb] = [t.toSec(a.tick), t.toSec(b.tick)]
+        return tb === ta ? a.lane : a.lane + ((b.lane - a.lane) * (t.toSec(n.tick) - ta)) / (tb - ta)
+    }
+    scrollTo(tick: number) {
+        this.scroll = Math.max(-240, tick)
+        this.invalidate()
+    }
+    /** Brings a tick on screen only if it is not there already. */
+    reveal(tick: number) {
+        const y = this.y(tick)
+        if (y < 40 || y > this.height - 30) this.scrollTo(tick)
+        else this.invalidate()
+    }
+
+    hit(x: number, y: number, touch: boolean): Obj | undefined {
+        const { editor } = this
+        const rx = Math.max(this.unit * 0.62, touch ? Math.min(20, this.laneWidth * 0.6) : 8)
+        const ry = Math.max(this.unit * 0.55, touch ? 16 : 8)
+        let best: Obj | undefined
+        let distance = Infinity
+        for (const o of this.rowsBetween(this.tickAt(y + 60), this.tickAt(y - 60))) {
+            if (!editor.editable(o)) continue
+            const oy = this.y(o.tick) - (isTiming(o) ? 9 : 0)
+            const spots = o.kind === 'note' && o.step === 'skip' ? [o.lane, this.outlineLane(o)] : [o.lane]
+            for (const lane of spots) {
+                let dx = Math.abs(this.x(lane) - x)
+                if (isTiming(o)) {
+                    const c = this.chip(o)
+                    dx = x < c.x ? c.x - x : x > c.x + c.w ? x - c.x - c.w : 0
+                }
+                const dy = Math.abs(oy - y)
+                if (dx > rx || dy > ry) continue
+                // Prefer what is selected and what is drawn on top
+                const d = Math.hypot(dx / rx, dy / ry) - (editor.sel.has(o.id) ? 0.1 : 0) + (o.kind === 'note' ? 0 : 0.02)
+                if (d < distance) [best, distance] = [o, d]
+            }
+        }
+        return best
+    }
+    inBox(b: Box) {
+        const [l, r] = [Math.min(b.x0, b.x1), Math.max(b.x0, b.x1)]
+        const [t0, t1] = [Math.min(b.tick0, b.tick1), Math.max(b.tick0, b.tick1)]
+        return this.rowsBetween(t0, t1)
+            .filter((o) => isGrouped(o) && this.editor.editable(o) && this.x(o.lane) >= l && this.x(o.lane) <= r)
+            .map((o) => o.id)
+    }
+    rowsBetween(from: number, to: number) {
+        this.index()
+        let lo = 0
+        let hi = this.rows.length
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1
+            if (this.rows[mid].tick < from) lo = mid + 1
+            else hi = mid
+        }
+        const out: Obj[] = []
+        for (let i = lo; i < this.rows.length && this.rows[i].tick <= to; i++) out.push(this.rows[i])
+        return out
+    }
+
+    /** Precomputes what depends on neighbours, once per score. */
+    private index() {
+        const { score } = this.editor
+        if (score === this.score) return
+        this.score = score
+        this.rows = [...score.objs.values()].sort(byTickLane)
+        this.pairs = simlines(this.rows.filter((o): o is Note => o.kind === 'note'))
+        this.eased.clear()
+        const running = new Map<string, boolean>()
+        for (const o of this.rows) {
+            if (o.kind !== 'speed' && o.kind !== 'hider') continue
+            const key = [o.kind, o.layer, o.sub, o.kind === 'speed' ? o.add : `${o.connector}${o.mult}`].join()
+            const from = running.get(key)
+            this.eased.set(o.id, from ? (o.ease ? '_mid' : '_end') : o.ease ? '_start' : '')
+            running.set(key, o.ease)
+        }
+        this.stacked.clear()
+        const spots = new Map<string, number>()
+        for (const o of this.rows) {
+            if (!isGrouped(o) || (o.kind === 'note' && o.step === 'hidden')) continue
+            const lane = o.kind === 'note' ? this.outlineLane(o) : o.lane
+            const key = `${o.tick}/${lane.toFixed(2)}`
+            if (spots.has(key)) this.stacked.add(o.id)
+            else spots.set(key, o.id)
+            if (o.kind === 'speed' && o.add && !o.sub) this.stacked.add(o.id)
+        }
+    }
+
+    // ---- drawing --------------------------------------------------------
+
+    invalidate() {
+        if (this.queued) return
+        this.queued = true
+        requestAnimationFrame(() => {
+            this.queued = false
+            this.draw()
+        })
+    }
+
+    draw() {
+        this.index()
+        const { ctx, width, height, editor } = this
+        ctx.globalAlpha = 1
+        ctx.fillStyle = '#0d1016'
+        ctx.fillRect(0, 0, width, height)
+        this.drawBackground()
+        this.drawLanes()
+        if (settings.waveform && this.peaks) this.drawWaveform()
+        this.drawGrid()
+
+        const from = this.tickAt(height + 80)
+        const to = this.tickAt(-80)
+        const visible = this.rowsBetween(from, to)
+        const front = (o: Obj) => !isGrouped(o) || editor.showAll || o.layer === editor.layer
+        const shown = (o: Obj) => !isGrouped(o) || !editor.score.layers[o.layer]?.hidden || o.layer === editor.layer
+
+        for (const h of editor.score.holds.values()) {
+            const chain = [h.start, ...h.mids, h.end].map((id) => editor.score.objs.get(id) as Note)
+            if (chain[chain.length - 1].tick < from || chain[0].tick > to || !shown(chain[0])) continue
+            this.drawHold(chain, front(chain[0]) || front(chain[chain.length - 1]) ? 1 : 0.35)
+        }
+        if (settings.simlines) this.drawSimlines(from, to, shown, front)
+        for (const pass of [false, true])
+            for (const o of visible) if (!isTiming(o) && front(o) === pass && shown(o)) this.drawObj(o, pass ? 1 : 0.35)
+        for (const o of visible) if (isTiming(o)) this.drawTiming(o)
+        for (const o of visible) if (editor.sel.has(o.id)) this.drawSelected(o)
+        this.drawGhost()
+        this.drawCursor()
+        if (this.box) this.drawBox(this.box)
+    }
+
+    private drawBackground() {
+        if (!settings.background) return
+        const { ctx, width, height } = this
+        const i = image(this.backgroundUrl ?? 'textures/default.png')
+        if (!i) return
+        const s = Math.max(width / i.naturalWidth, height / i.naturalHeight)
+        const [w, h] = [i.naturalWidth * s, i.naturalHeight * s]
+        ctx.drawImage(i, (width - w) / 2, (height - h) / 2, w, h)
+        ctx.fillStyle = `rgba(0,0,0,${1 - settings.backgroundBrightness})`
+        ctx.fillRect(0, 0, width, height)
+    }
+
+    private drawLanes() {
+        const { ctx, height } = this
+        const c = settings.colors
+        const max = this.editor.maxLane
+        ctx.globalAlpha = settings.laneOpacity
+        const step = settings.sublanes ? 0.5 : 1
+        for (let lane = -max; lane <= max; lane += step) {
+            const whole = Number.isInteger(lane)
+            const side = Math.abs(lane) > 4
+            ctx.fillStyle = side
+                ? (settings.sublanes ? whole : lane % 2 === 0) ? c.side1 : c.side2
+                : !whole ? c.sublane
+                : settings.sublanes ? (lane % 2 !== 0 ? c.mainLane : c.lane)
+                : lane % 2 === 0 ? c.lane : c.sublane
+            const x = this.x(lane) - this.column / 2
+            ctx.fillRect(Math.floor(x), 0, Math.ceil(this.column) + 1, height)
+        }
+        ctx.globalAlpha = 1
+    }
+
+    private drawWaveform() {
+        const { ctx, height } = this
+        const { data, perSec } = this.peaks!
+        const { timing, score } = this.editor
+        const offset = score.musicOffset / 1000
+        const half = (this.laneWidth * 9) / 2
+        ctx.globalAlpha = settings.waveformOpacity
+        ctx.fillStyle = settings.colors.waveform
+        let i0 = Math.floor((timing.toSec(this.tickAt(height)) - offset) * perSec)
+        for (let y = height - 1; y >= 0; y--) {
+            const i1 = Math.floor((timing.toSec(this.tickAt(y)) - offset) * perSec)
+            let peak = 0
+            for (let i = Math.max(0, i0); i <= i1 && i < data.length; i++) peak = Math.max(peak, data[i])
+            if (peak > 0.003) ctx.fillRect(this.width / 2 - half * peak, y, half * 2 * peak, 1)
+            i0 = i1
+        }
+        ctx.globalAlpha = 1
+    }
+
+    private drawGrid() {
+        const { ctx, width, height } = this
+        const { timing } = this.editor
+        const c = settings.colors
+        const top = this.tickAt(0)
+        let measure = Math.max(0, timing.measureAt(Math.max(0, this.tickAt(height))))
+        const step = gridStep(settings.division)
+        ctx.lineWidth = 1
+        ctx.font = `600 ${Math.min(17, Math.max(12, this.unit * 0.5))}px ${FONT}`
+        ctx.textBaseline = 'bottom'
+        for (; ; measure++) {
+            const start = timing.measureToTick(measure)
+            if (start > top) break
+            const end = timing.measureToTick(measure + 1)
+            const beat = (4 / timing.sigAt(start).den) * 480
+            if (step * this.pxPerTick > 4) {
+                ctx.strokeStyle = c.divider
+                ctx.globalAlpha = 0.75
+                ctx.beginPath()
+                for (let t = start + step; t < end - 1; t += step) this.line(t)
+                ctx.stroke()
+            }
+            ctx.strokeStyle = c.beat
+            ctx.globalAlpha = 0.6
+            ctx.beginPath()
+            for (let t = start + beat; t < end - 1; t += beat) this.line(t)
+            ctx.stroke()
+            ctx.globalAlpha = 1
+            ctx.lineWidth = 2
+            ctx.beginPath()
+            this.line(start)
+            ctx.stroke()
+            ctx.lineWidth = 1
+            const y = this.y(start) - 2
+            ctx.fillStyle = '#000a'
+            ctx.fillText(String(measure), 5, y + 1)
+            ctx.fillStyle = '#ffffffd0'
+            ctx.fillText(String(measure), 4, y)
+        }
+        // Nothing can be placed before the chart starts
+        const zero = this.y(0)
+        if (zero < height) {
+            ctx.fillStyle = '#000a'
+            ctx.fillRect(0, zero + 1, width, height - zero)
+        }
+    }
+    private line(tick: number) {
+        const y = Math.round(this.y(tick)) + 0.5
+        this.ctx.moveTo(0, y)
+        this.ctx.lineTo(this.width, y)
+    }
+
+    private drawHold(chain: Note[], alpha: number) {
+        const { ctx } = this
+        const half = this.unit * 0.5
+        let sound = 1
+        let a = chain[0]
+        // The outline runs between solid pieces; each stretch up to the next tick has its own sound
+        for (let i = 1; i < chain.length; i++) {
+            const b = chain[i]
+            if (b.step === 'skip') continue
+            for (let j = sound; j <= i; j++) {
+                const at = (tick: number) => (b.tick === a.tick ? b.lane : a.lane + ((b.lane - a.lane) * (tick - a.tick)) / (b.tick - a.tick))
+                const t0 = j === sound ? a.tick : chain[j - 1].tick
+                const t1 = chain[j].tick
+                const [x0, y0, x1, y1] = [this.x(at(t0)), this.y(t0), this.x(at(t1)), this.y(t1)]
+                ctx.globalAlpha = alpha
+                ctx.fillStyle = CONNECTOR[chain[j].connSfx]
+                ctx.beginPath()
+                ctx.moveTo(x0 - half, y0)
+                ctx.lineTo(x0 + half, y0)
+                ctx.lineTo(x1 + half, y1)
+                ctx.lineTo(x1 - half, y1)
+                ctx.fill()
+            }
+            sound = i + 1
+            a = b
+        }
+        ctx.globalAlpha = 1
+    }
+
+    private drawSimlines(from: number, to: number, shown: (o: Obj) => boolean, front: (o: Obj) => boolean) {
+        const { ctx } = this
+        ctx.lineWidth = Math.max(1.5, this.unit * 0.07)
+        ctx.strokeStyle = '#ffffff'
+        for (const [l, r] of this.pairs) {
+            if (l.tick < from || l.tick > to || !shown(l)) continue
+            ctx.globalAlpha = front(l) ? 0.55 : 0.15
+            const y = this.y(l.tick)
+            ctx.beginPath()
+            ctx.moveTo(this.x(this.outlineLane(l)), y)
+            ctx.lineTo(this.x(this.outlineLane(r)), y)
+            ctx.stroke()
+        }
+        ctx.globalAlpha = 1
+    }
+
+    private put(name: string, x: number, y: number, w: number, h = w) {
+        const i = sprite(name)
+        if (i) this.ctx.drawImage(i, x - w / 2, y - h / 2, w, h)
+    }
+
+    /** Placements follow drawNote and friends in MMW4A's ScoreEditorTimeline.cpp. */
+    private drawObj(o: GroupedObj, alpha: number) {
+        const { ctx } = this
+        const u = this.unit
+        const y = this.y(o.tick)
+        const size = u * 1.75
+        ctx.globalAlpha = alpha
+        let x = this.x(o.lane)
+
+        if (o.kind === 'note') {
+            if (o.step === 'skip') {
+                if (settings.stepOutlines) this.put('timeline_hold_step_skipped', x, y, size)
+                x = this.x(this.outlineLane(o))
+            }
+            if (settings.overlapGlow && this.stacked.has(o.id)) this.put('note_overlap_warn', x, y, u * 3.5)
+            if (settings.hitboxes && this.editor.sel.has(o.id) && o.step !== 'hidden') this.drawHitbox(o, x)
+            this.put(noteSprite(o), x, y, size)
+            if (o.sfx) this.put(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][o.sfx], x + u * 0.42, y - u * 0.4, u * 0.55)
+            const sim = simlineIcon(o)
+            if (sim) this.put(sim, x - u * 0.42, y + u * 0.38, u * 0.65)
+            if (o.shorten) this.put(['', 'early_perfect', 'early_great', 'early_good'][o.shorten], x, y, u, u * 1.5)
+        } else {
+            if (settings.overlapGlow && this.stacked.has(o.id)) this.put('note_overlap_warn', x, y, u * 3.5)
+            const cx = x + ((o.width - 1) * this.column) / 2
+            this.put(this.modifierSprite(o), cx, y, size)
+            const value = o.kind === 'speed' ? o.speed : o.kind === 'skip' ? o.skip : o.opacity
+            this.drawValue(value, o.kind === 'hider', cx, y, u)
+            const badge =
+                o.kind === 'speed' && o.add ? 'timeline_speed_addition'
+                : o.kind === 'skip' && o.late ? 'timeline_timeskip_late'
+                : o.kind === 'hider' && o.mult ? 'timeline_opacity_multiplication'
+                : ''
+            if (badge) this.put(badge, cx + u * 0.56, y + u * 0.12, u * 0.36)
+        }
+        if (o.marker)
+            this.put(['', 'timeline_mistake_comment', 'timeline_question_comment', 'timeline_info_comment'][o.marker], x - u * 0.46, y - u * 0.4, u * 0.42)
+        if (o.sub) this.put('note_grouped_marker', x + u * 0.5, y + u * 0.5, u / 3, u / 2.5)
+        ctx.globalAlpha = 1
+    }
+
+    private modifierSprite(o: SpeedChange | TimeSkip | Hider) {
+        if (o.kind === 'skip') return `skip_${o.skip >= 0 ? 'pos' : 'neg'}_${o.product ? 'curr' : '1x'}`
+        const ease = this.eased.get(o.id) ?? (o.ease ? '_start' : '')
+        if (o.kind === 'speed') return `speed_change_${o.speed >= 0 ? 'positive' : 'negative'}${ease && '_ease' + ease}`
+        return `hider_${o.connector ? 'connector' : 'note'}${ease}${o.opacity < 0 ? '_neg' : ''}`
+    }
+
+    private drawValue(v: number, whole: boolean, x: number, y: number, u: number) {
+        const { ctx } = this
+        const [int, frac] = whole ? [String(Math.abs(v)), ''] : Math.abs(v).toFixed(2).split('.')
+        ctx.fillStyle = v < 0 ? '#000' : '#fff'
+        ctx.textBaseline = 'middle'
+        const big = `700 ${u * (whole ? 0.36 : 0.44)}px ${FONT}`
+        const small = `700 ${u * 0.27}px ${FONT}`
+        ctx.font = big
+        const w1 = ctx.measureText(int).width
+        ctx.font = small
+        const w2 = frac ? ctx.measureText(frac).width + 1 : 0
+        const left = x - (w1 + w2) / 2
+        ctx.textAlign = 'left'
+        if (frac) ctx.fillText(frac, left + w1 + 1, y - u * 0.05)
+        ctx.font = big
+        ctx.fillText(int, left, y + u * 0.03)
+    }
+
+    /** Judgment windows at true scale: ±50, 83, 117 and 167 ms, cut on the early side. */
+    private drawHitbox(o: Note, x: number) {
+        const { ctx } = this
+        const { timing } = this.editor
+        const t = timing.toSec(o.tick)
+        const plainTick = (o.role === 'mid' || o.role === 'end') && o.flick === 'none'
+        const last = plainTick ? 3 : 4
+        const early = o.shorten || last
+        const width = this.laneWidth * 1.8
+        const windows = [3, 5, 7, 10].map((f) => f / 60)
+        const colors = ['#ffffff80', '#ff007180', '#ff9b0080', '#00771580']
+        const alpha = ctx.globalAlpha
+        for (let i = 3; i >= 0; i--) {
+            const top = i < last ? this.y(timing.toTick(t + windows[i])) : undefined
+            const bottom = this.y(timing.toTick(t - windows[Math.min(i, early - 1)]))
+            if (top === undefined) continue
+            ctx.fillStyle = colors[i]
+            ctx.fillRect(x - width / 2, top, width, bottom - top)
+        }
+        ctx.globalAlpha = alpha
+    }
+
+    private chip(o: Obj) {
+        const { ctx } = this
+        const text = o.kind === 'wp' ? o.name || '—' : o.kind === 'sig' ? `${o.num}/${o.den}` : o.kind === 'bpm' ? String(+o.bpm.toFixed(3)) : ''
+        // The two rightmost lanes sit side by side, so their chips must fit a lane
+        const tight = o.kind !== 'wp' && this.laneWidth < 44
+        ctx.font = `600 ${tight ? 10 : 12}px ${FONT}`
+        const w = Math.min(this.width - 4, Math.max(tight ? this.laneWidth - 2 : 0, ctx.measureText(text).width + (tight ? 6 : 12)))
+        const x = o.kind === 'wp' ? this.x(o.lane) - Math.min(w / 2, this.column / 2) : this.x(o.lane) - w / 2
+        return { text, w, x: Math.min(this.width - w - 1, Math.max(1, x)) }
+    }
+    private drawTiming(o: Obj) {
+        const { ctx } = this
+        const y = this.y(o.tick)
+        const c = this.chip(o)
+        const color = TIMING_COLOR[o.kind as 'wp']
+        ctx.strokeStyle = color
+        ctx.globalAlpha = 0.6
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(0, y)
+        ctx.lineTo(this.width, y)
+        ctx.stroke()
+        ctx.globalAlpha = 1
+        ctx.fillStyle = '#10141bd9'
+        round(ctx, c.x, y - 18, c.w, 17, 4)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = color
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.textAlign = 'center'
+        ctx.fillText(c.text, c.x + c.w / 2, y - 9, c.w - 5)
+        ctx.textAlign = 'left'
+    }
+
+    private drawSelected(o: Obj) {
+        const { ctx } = this
+        ctx.strokeStyle = '#ffe14d'
+        ctx.fillStyle = '#ffe14d22'
+        ctx.lineWidth = 2
+        if (isTiming(o)) {
+            const c = this.chip(o)
+            round(ctx, c.x - 2, this.y(o.tick) - 20, c.w + 4, 21, 5)
+        } else {
+            const u = this.unit
+            const w = u * 1.3 + (o.kind !== 'note' ? (o.width - 1) * this.column : 0)
+            round(ctx, this.x(o.lane) - u * 0.65, this.y(o.tick) - u * 0.65, w, u * 1.3, 6)
+        }
+        ctx.fill()
+        ctx.stroke()
+    }
+
+    private drawGhost() {
+        const { editor } = this
+        const g = this.ghost
+        if (!g) {
+            if (this.hover && editor.tool !== 'select' && !this.playing) this.drawTarget(this.hover.tick, this.hover.lane, 0.5)
+            return
+        }
+        if (g.tick !== undefined) this.drawTarget(g.tick, g.lane ?? 0, 1)
+        for (const [a, b] of g.holds) this.drawHold([a, b], 0.7)
+        for (const o of g.objs)
+            if (isGrouped(o)) {
+                const [step] = o.kind === 'note' && o.step === 'skip' ? [{ ...o, hold: -1 }] : [o]
+                this.drawObj(step, 0.75)
+            } else this.drawTiming(o)
+    }
+    /** Row and column under the finger, long enough to be seen around it. */
+    private drawTarget(tick: number, lane: number, alpha: number) {
+        const { ctx } = this
+        ctx.globalAlpha = 0.14 * alpha
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(this.x(lane) - this.column / 2, 0, this.column, this.height)
+        ctx.globalAlpha = 0.9 * alpha
+        ctx.strokeStyle = '#8fd0ff'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(0, this.y(tick))
+        ctx.lineTo(this.width, this.y(tick))
+        ctx.stroke()
+        ctx.globalAlpha = 1
+    }
+
+    get handleY() {
+        return Math.min(this.height - 24, Math.max(2, this.y(this.editor.cursor)))
+    }
+    private drawCursor() {
+        const { ctx, width } = this
+        const y = this.y(this.editor.cursor)
+        ctx.strokeStyle = '#ff5d5d'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(0, y)
+        ctx.lineTo(width, y)
+        ctx.stroke()
+        // The tab stays on screen, so the cursor can always be grabbed
+        const h = this.handleY
+        const away = Math.abs(h - y) > 1
+        ctx.fillStyle = '#ff5d5d'
+        ctx.globalAlpha = away ? 0.75 : 1
+        // It hangs below the line, clear of the chips that sit on it
+        ctx.beginPath()
+        ctx.moveTo(width, h)
+        ctx.lineTo(width - 26, h)
+        ctx.lineTo(width - 15, h + 22)
+        ctx.lineTo(width, h + 22)
+        ctx.fill()
+        if (away) {
+            ctx.fillStyle = '#fff'
+            const d = y < h ? -1 : 1
+            ctx.beginPath()
+            ctx.moveTo(width - 13, h + 11 - 3 * d)
+            ctx.lineTo(width - 5, h + 11 - 3 * d)
+            ctx.lineTo(width - 9, h + 11 + 4 * d)
+            ctx.fill()
+        }
+        ctx.globalAlpha = 1
+    }
+
+    private drawBox(b: Box) {
+        const { ctx } = this
+        const [y0, y1] = [this.y(b.tick0), this.y(b.tick1)]
+        ctx.fillStyle = '#5fb4ff2e'
+        ctx.strokeStyle = '#8fd0ff'
+        ctx.lineWidth = 1.5
+        ctx.fillRect(b.x0, y0, b.x1 - b.x0, y1 - y0)
+        ctx.strokeRect(b.x0, y0, b.x1 - b.x0, y1 - y0)
+    }
+}
+
+export const noteSprite = (n: Note) =>
+    n.step === 'hidden' ? 'timeline_hold_step_hidden'
+    : n.flick !== 'none' ? 'timeline_flick_' + n.flick
+    : n.role === 'tap' ? 'timeline_tap'
+    : n.role === 'start' ? 'timeline_hold_start'
+    : 'timeline_hold_step_normal'
+
+const round = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+    c.beginPath()
+    c.roundRect(x, y, w, h, r)
+}

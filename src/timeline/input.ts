@@ -1,0 +1,497 @@
+import { Editor } from '../editor/editor'
+import { applyMod, Mod, STEPPING_MODS } from '../editor/mods'
+import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
+import { settings } from '../store/settings'
+import { Box, Ghost, TimelineView } from './view'
+
+interface Finger {
+    x: number
+    y: number
+}
+interface Spot {
+    tick: number
+    lane: number
+}
+
+type Drag =
+    | { kind: 'pending'; hit?: Obj }
+    | { kind: 'move'; base: Score; anchor: number; from: Spot }
+    | { kind: 'box'; box: Box; add: boolean; mods: Mod[] }
+    | { kind: 'place' }
+    | { kind: 'hold'; from: Spot; mods: Mod[] }
+    | { kind: 'paste'; from: Spot }
+    | { kind: 'cursor' }
+    | { kind: 'done' }
+
+export interface Hooks {
+    /** Opens the value editor of an object at a screen position. */
+    editObject(id: number, x: number, y: number): void
+    contextMenu(x: number, y: number): void
+    /** The playhead was moved by hand. */
+    seek(tick: number): void
+    /** Something was tapped while a modifier was held. */
+    modUsed(): void
+    message(key: string): void
+}
+
+const SLOP = 8
+const DOUBLE_TAP = 320
+
+/**
+ * One finger (or the left button) edits, two fingers scroll time. Nothing is
+ * committed before the finger lifts, so a second finger can still turn the
+ * gesture into a scroll without leaving a note behind.
+ */
+export class TimelineInput {
+    private fingers = new Map<number, Finger>()
+    private primary?: number
+    private start: Finger = { x: 0, y: 0 }
+    private last: Finger = { x: 0, y: 0 }
+    private drag?: Drag
+    private touch = false
+    private ctrl = false
+    private scrolling?: { y: number; gap: number; travel: number; mode: '' | 'scroll' | 'zoom'; zoom: number; gap0: number; anchorTick: number }
+    private velocity = 0
+    private lastTap = { time: 0, id: -1 }
+    private frame = 0
+    private moveTime = 0
+    /** Steps already given by a key press to the object under the mouse. */
+    stepped = new Set<string>()
+    pasteLane = 0
+    pasteTick = 0
+
+    constructor(private view: TimelineView, private editor: Editor, private hooks: Hooks) {
+        const c = view.canvas
+        c.addEventListener('pointerdown', (e) => this.down(e))
+        c.addEventListener('pointermove', (e) => this.move(e))
+        c.addEventListener('pointerup', (e) => this.up(e))
+        c.addEventListener('pointercancel', (e) => this.up(e, true))
+        c.addEventListener('pointerleave', () => {
+            view.hover = undefined
+            view.invalidate()
+        })
+        c.addEventListener('wheel', (e) => this.wheel(e), { passive: false })
+        c.addEventListener('contextmenu', (e) => e.preventDefault())
+        // iOS ignores touch-action for its magnifier and callout
+        c.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
+        editor.on((t) => {
+            if (t === 'clip') {
+                this.pasteTick = this.editor.timing.snap(this.editor.cursor, settings.division)
+                this.pasteLane = 0
+                this.refreshPaste()
+            }
+        })
+    }
+
+    private point(e: PointerEvent | WheelEvent): Finger {
+        const r = this.view.canvas.getBoundingClientRect()
+        return { x: e.clientX - r.left, y: e.clientY - r.top }
+    }
+    private spot(p: Finger): Spot {
+        const { timing } = this.editor
+        return {
+            tick: timing.snap(Math.max(0, this.view.tickAt(p.y)), settings.division),
+            lane: this.editor.snapLane(this.view.laneAt(p.x)),
+        }
+    }
+    hovered() {
+        return this.touch || !this.view.hover ? undefined : this.view.hit(this.last.x, this.last.y, false)
+    }
+
+    private down(e: PointerEvent) {
+        const p = this.point(e)
+        this.touch = e.pointerType === 'touch'
+        this.velocity = 0
+        cancelAnimationFrame(this.frame)
+        this.view.canvas.setPointerCapture(e.pointerId)
+        this.fingers.set(e.pointerId, p)
+        ;(document.activeElement as HTMLElement | null)?.blur?.()
+
+        if (this.fingers.size >= 2) {
+            this.cancel()
+            this.beginScroll()
+            return
+        }
+        if (e.button === 1) {
+            e.preventDefault()
+            const hit = this.view.hit(p.x, p.y, false)
+            if (hit) this.editor.selectFamily(hit.id, e.ctrlKey || e.metaKey)
+            this.drag = { kind: 'done' }
+            return
+        }
+        if (e.button === 2) {
+            this.drag = { kind: 'done' }
+            if (this.editor.pasting) return this.editor.cancelPaste()
+            const hit = this.view.hit(p.x, p.y, false)
+            if (this.editor.tool === 'select') {
+                if (hit && !this.editor.sel.has(hit.id)) this.editor.select([hit.id])
+                this.hooks.contextMenu(e.clientX, e.clientY)
+            } else if (hit) this.editor.apply([hit.id], ['delete'])
+            return
+        }
+        this.primary = e.pointerId
+        this.start = this.last = p
+        this.ctrl = e.ctrlKey || e.metaKey
+        this.begin(p)
+        this.autoScroll()
+    }
+
+    private begin(p: Finger) {
+        const { editor, view } = this
+        if (editor.pasting) {
+            const s = this.spot(p)
+            this.drag = { kind: 'paste', from: s }
+            return this.previewPaste(p)
+        }
+        if (p.x > view.width - (this.touch ? 34 : 24) && Math.abs(p.y - view.handleY - 11) < (this.touch ? 19 : 12)) {
+            this.drag = { kind: 'cursor' }
+            return
+        }
+        const hit = view.hit(p.x, p.y, this.touch)
+        this.drag = { kind: 'pending', hit }
+        if (hit || this.ctrl || editor.mods.has('sel-box')) return
+        if (editor.tool === 'select') return
+        if (editor.tool === 'hold') this.drag = { kind: 'hold', from: this.spot(p), mods: editor.editMods }
+        else this.drag = { kind: 'place' }
+        this.previewPlace(p)
+    }
+
+    private move(e: PointerEvent) {
+        const p = this.point(e)
+        if (e.pointerType === 'mouse' && !this.fingers.size) {
+            this.last = p
+            this.view.hover = this.spot(p)
+            const hit = this.view.hit(p.x, p.y, false)
+            this.view.canvas.style.cursor = hit ? 'pointer' : this.editor.tool === 'select' ? 'default' : 'crosshair'
+            if (this.editor.pasting) this.previewPaste(p)
+            this.stepped.clear()
+            return this.view.invalidate()
+        }
+        if (!this.fingers.has(e.pointerId)) return
+        this.fingers.set(e.pointerId, p)
+        if (this.scrolling) return this.updateScroll()
+        if (e.pointerId !== this.primary) return
+        this.last = p
+        this.update(p)
+    }
+
+    private update(p: Finger): void {
+        const { editor, view, drag } = this
+        if (!drag) return
+        const far = Math.hypot(p.x - this.start.x, p.y - this.start.y) > (this.touch ? SLOP : 4)
+        switch (drag.kind) {
+            case 'pending': {
+                if (!far) return
+                const { hit } = drag
+                const boxing = this.ctrl || editor.mods.has('sel-box') || editor.mods.has('sel-toggle')
+                if (hit && !boxing && !editor.editMods.length) {
+                    if (!editor.sel.has(hit.id)) editor.select([hit.id])
+                    this.drag = {
+                        kind: 'move',
+                        base: editor.score,
+                        anchor: hit.id,
+                        from: { tick: view.tickAt(this.start.y), lane: view.laneAt(this.start.x) },
+                    }
+                } else {
+                    const t = view.tickAt(this.start.y)
+                    this.drag = { kind: 'box', add: boxing, mods: editor.editMods, box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
+                }
+                return this.update(p)
+            }
+            case 'move': {
+                const next = editor.moved(drag.base, editor.sel, drag.anchor, view.tickAt(p.y) - drag.from.tick, view.laneAt(p.x) - drag.from.lane)
+                if (next !== editor.score) editor.show(next)
+                break
+            }
+            case 'box':
+                drag.box = { ...drag.box, x1: p.x, tick1: view.tickAt(p.y) }
+                view.box = drag.box
+                break
+            case 'place':
+            case 'hold':
+                this.previewPlace(p)
+                break
+            case 'paste':
+                this.previewPaste(p)
+                break
+            case 'cursor':
+                this.hooks.seek(editor.timing.snap(Math.max(0, view.tickAt(p.y)), settings.division))
+                break
+        }
+        view.invalidate()
+    }
+
+    private up(e: PointerEvent, cancelled = false) {
+        const known = this.fingers.delete(e.pointerId)
+        if (this.scrolling) {
+            if (!this.fingers.size) {
+                const fling = this.scrolling.mode === 'scroll' && performance.now() - this.moveTime < 60
+                this.scrolling = undefined
+                if (fling) this.fling()
+            }
+            return
+        }
+        if (!known || e.pointerId !== this.primary) return
+        this.primary = undefined
+        const { drag } = this
+        if (cancelled || !drag) return this.cancel()
+        this.drag = undefined
+        this.finish(drag, e)
+        this.view.box = undefined
+        if (!this.editor.pasting) this.view.ghost = undefined
+        this.view.invalidate()
+    }
+
+    private finish(drag: Drag, e: PointerEvent) {
+        const { editor, view } = this
+        const p = this.last
+        switch (drag.kind) {
+            case 'pending':
+                return this.tap(drag.hit, e)
+            case 'move': {
+                const next = editor.score
+                if (next !== drag.base) {
+                    editor.score = drag.base
+                    editor.commit('Move', drag.base, next)
+                }
+                return
+            }
+            case 'box': {
+                const ids = view.inBox(drag.box)
+                if (drag.mods.length) {
+                    this.hooks.modUsed()
+                    editor.apply(ids, drag.mods)
+                } else {
+                    if (drag.add) this.hooks.modUsed()
+                    editor.select(ids, drag.add ? 'add' : 'replace')
+                }
+                return
+            }
+            case 'place': {
+                const s = this.spot(p)
+                if (editor.mods.size) this.hooks.modUsed()
+                switch (editor.tool) {
+                    case 'tap':
+                        return editor.placeTap(s.tick, s.lane)
+                    case 'tick':
+                        if (!editor.placeTick(s.tick, s.lane)) this.hooks.message('web_no_hold')
+                        return
+                    case 'bpm':
+                    case 'sig':
+                    case 'wp':
+                        return this.hooks.editObject(editor.placeTiming(editor.tool, s.tick, s.lane), e.clientX, e.clientY)
+                    default:
+                        return editor.placeModifier(editor.tool, s.tick, s.lane)
+                }
+            }
+            case 'hold':
+                if (editor.mods.size) this.hooks.modUsed()
+                return editor.placeHold(drag.from, this.spot(p), drag.mods)
+            case 'paste':
+                this.previewPaste(p)
+                return editor.confirmPaste(this.pasteTick, this.pasteLane)
+        }
+    }
+
+    private tap(hit: Obj | undefined, e: PointerEvent) {
+        const { editor, view } = this
+        const now = performance.now()
+        if (!hit) {
+            if (editor.mods.size || this.ctrl) return
+            if (editor.sel.size) editor.select([])
+            this.hooks.seek(editor.timing.snap(Math.max(0, view.tickAt(this.last.y)), settings.division))
+            return
+        }
+        if (this.ctrl || editor.mods.has('sel-toggle') || editor.mods.has('sel-box')) {
+            this.hooks.modUsed()
+            return editor.select([hit.id], 'toggle')
+        }
+        if (editor.mods.has('sel-group') || editor.mods.has('sel-group-toggle')) {
+            this.hooks.modUsed()
+            return editor.selectFamily(hit.id, editor.mods.has('sel-group-toggle'))
+        }
+        const mods = editor.editMods.filter((m) => !STEPPING_MODS.has(m) || !this.stepped.has(m + hit.id))
+        if (editor.editMods.length) {
+            this.hooks.modUsed()
+            if (mods.length) editor.apply([hit.id], mods)
+            return
+        }
+        if (this.lastTap.id === hit.id && now - this.lastTap.time < DOUBLE_TAP) {
+            this.lastTap.id = -1
+            editor.select([hit.id])
+            return this.hooks.editObject(hit.id, e.clientX, e.clientY)
+        }
+        this.lastTap = { time: now, id: hit.id }
+        editor.select([hit.id])
+    }
+
+    /** Drops the current gesture and undoes what it was showing. */
+    cancel() {
+        if (this.drag?.kind === 'move') this.editor.show(this.drag.base)
+        this.drag = undefined
+        this.primary = undefined
+        this.view.box = undefined
+        if (!this.editor.pasting) this.view.ghost = undefined
+        this.view.invalidate()
+    }
+    get busy() {
+        return !!this.drag && this.drag.kind !== 'done'
+    }
+
+    // ---- ghosts ---------------------------------------------------------
+
+    private previewPlace(p: Finger) {
+        const { editor, view, drag } = this
+        if (view.hit(p.x, p.y, false) && drag?.kind === 'place' && !this.touch) view.ghost = undefined
+        const s = this.spot(p)
+        const base = { layer: editor.layer, sub: 0, marker: 0, comment: '', width: 1 }
+        const note = (at: Spot, role: Note['role'], mods: Mod[]) => {
+            const o = { kind: 'note', role, flick: 'none', step: 'normal', hold: role === 'tap' ? 0 : -1, ...at, ...base, shorten: 0, sfx: 0, connSfx: 0, invertSim: false }
+            return this.dressed(o as unknown as NewObj, mods) as Note
+        }
+        let objs: Obj[] = []
+        const holds: Ghost['holds'] = []
+        if (drag?.kind === 'hold') {
+            const [a, b] = [note(drag.from, 'start', drag.mods), note(s, 'end', editor.editMods)]
+            holds.push([a, b])
+            objs = a.tick === b.tick && a.lane === b.lane ? [a] : [a, b]
+        } else if (editor.tool === 'tap') objs = [note(s, 'tap', editor.editMods)]
+        else if (editor.tool === 'tick') objs = [note(s, 'mid', editor.editMods)]
+        else {
+            const o =
+                editor.tool === 'speed' ? { kind: 'speed', ...s, ...base, speed: 1, ease: false, add: false }
+                : editor.tool === 'skip' ? { kind: 'skip', ...s, ...base, skip: 1, product: false, late: false }
+                : editor.tool === 'nhider' || editor.tool === 'chider' ? { kind: 'hider', ...s, ...base, connector: editor.tool === 'chider', opacity: 100, ease: false, mult: false }
+                : editor.tool === 'bpm' ? { kind: 'bpm', ...s, bpm: editor.timing.bpmAt(s.tick).bpm }
+                : editor.tool === 'sig' ? { kind: 'sig', lane: s.lane, tick: editor.timing.measureToTick(editor.timing.measureAt(s.tick)), num: 4, den: 4 }
+                : { kind: 'wp', ...s, name: '…' }
+            objs = [this.dressed(o as NewObj, editor.editMods)]
+        }
+        view.ghost = { objs, holds, tick: s.tick, lane: s.lane }
+    }
+    /** What an object looks like once the held modifiers are on it. */
+    private dressed(o: NewObj, mods: Mod[]): Obj {
+        const objs = new Map<number, Obj>([[-1, { ...o, id: -1 } as Obj]])
+        const box = {
+            objs,
+            holds: new Map(),
+            note: (id: number) => objs.get(id) as Note,
+            patch: (x: Obj, c: Partial<Obj>) => (objs.set(-1, { ...x, ...c } as Obj), objs.get(-1)),
+        }
+        for (const m of mods) if (m !== 'delete' && !isTiming(objs.get(-1)!)) applyMod(box as never, -1, m)
+        return objs.get(-1)!
+    }
+
+    private previewPaste(p: Finger) {
+        const s = this.spot(p)
+        this.pasteTick = s.tick
+        this.pasteLane = this.editor.pasteOffset(this.view.laneAt(p.x))
+        this.refreshPaste()
+    }
+    private refreshPaste() {
+        const { editor, view } = this
+        const c = editor.pasting
+        if (!c) view.ghost = undefined
+        else {
+            const objs = c.objs.map((o) => ({ ...o, tick: o.tick + this.pasteTick, lane: o.lane + this.pasteLane, layer: editor.layer }))
+            const by = new Map(objs.map((o) => [o.id, o as Note]))
+            const holds: Ghost['holds'] = []
+            for (const h of c.holds) {
+                const solid = [h.start, ...h.mids, h.end].map((id) => by.get(id)!).filter((n) => n.step !== 'skip')
+                for (let i = 0; i + 1 < solid.length; i++) holds.push([solid[i], solid[i + 1]])
+            }
+            view.ghost = { objs, holds, tick: this.pasteTick }
+        }
+        view.invalidate()
+    }
+
+    // ---- scrolling ------------------------------------------------------
+
+    private beginScroll() {
+        const [a, b] = [...this.fingers.values()]
+        const gap = Math.max(20, Math.abs(a.y - b.y))
+        const y = (a.y + b.y) / 2
+        this.scrolling = { y, gap, gap0: gap, travel: 0, mode: '', zoom: settings.zoom, anchorTick: this.view.tickAt(y) }
+        this.moveTime = performance.now()
+    }
+    /** Two fingers either scroll or zoom, decided once per gesture so they never mix. */
+    private updateScroll() {
+        const s = this.scrolling!
+        if (this.fingers.size < 2) return
+        const [a, b] = [...this.fingers.values()]
+        const y = (a.y + b.y) / 2
+        const gap = Math.max(20, Math.abs(a.y - b.y))
+        const now = performance.now()
+        const dy = y - s.y
+        s.travel += dy
+        if (!s.mode) {
+            const spread = Math.abs(gap - s.gap0)
+            if (settings.pinchZoom && spread > 28 && spread > Math.abs(s.travel) * 1.8) {
+                s.mode = 'zoom'
+                s.gap0 = gap
+                s.anchorTick = this.view.tickAt(y)
+            } else if (Math.abs(s.travel) > 6 && spread < 28) s.mode = 'scroll'
+        }
+        if (s.mode === 'zoom') this.zoomTo((s.zoom * gap) / s.gap0, y, s.anchorTick)
+        else {
+            this.view.scrollTo(this.view.scroll + dy / this.view.pxPerTick)
+            const dt = Math.max(1, now - this.moveTime)
+            this.velocity = this.velocity * 0.6 + (dy / dt) * 0.4
+        }
+        s.y = y
+        this.moveTime = now
+    }
+    zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
+        settings.zoom = Math.min(8, Math.max(0.25, Math.round(zoom * 100) / 100))
+        this.view.scrollTo(tick - (this.view.anchorY - y) / this.view.pxPerTick)
+    }
+    private fling() {
+        let t = performance.now()
+        const step = (now: number) => {
+            const dt = Math.min(40, now - t)
+            t = now
+            this.velocity *= Math.exp(-dt / 280)
+            if (Math.abs(this.velocity) < 0.02) return
+            this.view.scrollTo(this.view.scroll + (this.velocity * dt) / this.view.pxPerTick)
+            this.frame = requestAnimationFrame(step)
+        }
+        this.frame = requestAnimationFrame(step)
+    }
+    private wheel(e: WheelEvent) {
+        e.preventDefault()
+        const p = this.point(e)
+        const delta = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 24 : 1)
+        if (e.ctrlKey || e.metaKey) return this.zoomTo(settings.zoom * Math.exp(-delta / 500), p.y)
+        this.view.scrollTo(this.view.scroll - (delta * (e.shiftKey ? 4 : 1)) / this.view.pxPerTick)
+        if (this.drag) this.update(this.last)
+        else if (this.view.hover) {
+            this.view.hover = this.spot(p)
+            if (this.editor.pasting) this.previewPaste(p)
+        }
+    }
+    /** Keeps scrolling while a drag rests near the top or bottom edge. */
+    private autoScroll() {
+        let t = performance.now()
+        const step = (now: number) => {
+            if (!this.busy) return
+            const dt = Math.min(40, now - t)
+            t = now
+            const { drag } = this
+            if (drag && drag.kind !== 'pending' && drag.kind !== 'place') {
+                const edge = Math.min(48, this.view.height * 0.12)
+                const { y } = this.last
+                const push = y < edge ? edge - y : y > this.view.height - edge ? this.view.height - edge - y : 0
+                if (push) {
+                    this.view.scrollTo(this.view.scroll + (push * dt * 0.012) / this.view.pxPerTick)
+                    this.update(this.last)
+                }
+            }
+            this.frame = requestAnimationFrame(step)
+        }
+        this.frame = requestAnimationFrame(step)
+    }
+}
+
+/** Ids a freshly pressed modifier key acts on: the object under the mouse, else the selection. */
+export const keyTargets = (editor: Editor, hovered?: Obj) =>
+    hovered && isGrouped(hovered) ? [hovered.id] : [...editor.sel]

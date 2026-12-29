@@ -1,0 +1,113 @@
+export type SnapMode = 'absolute' | 'relative' | 'individual'
+
+export interface Colors {
+    lane: string
+    sublane: string
+    mainLane: string
+    side1: string
+    side2: string
+    beat: string
+    divider: string
+    waveform: string
+}
+
+/** Defaults are MMW4A's. */
+const defaults = {
+    language: '',
+    division: 8,
+    snapMode: 'absolute' as SnapMode,
+    zoom: 1,
+    laneExtension: 2,
+    density: 30,
+    /** Whether half lanes are drawn. Unset follows the screen: off in portrait. */
+    sublanesChoice: 'auto' as 'auto' | 'on' | 'off',
+    layout: 'auto' as 'auto' | 'rails' | 'bottom',
+    stickyMods: false,
+    pinchZoom: true,
+    noteSize: 1,
+    waveform: true,
+    stepOutlines: true,
+    hitboxes: false,
+    overlapGlow: true,
+    simlines: true,
+    background: true,
+    backgroundBrightness: 0.5,
+    laneOpacity: 1,
+    waveformOpacity: 0.5,
+    noteskin: 'Aurora',
+    colors: {
+        lane: '#323232',
+        sublane: '#2a2a2a',
+        mainLane: '#3a3a3a',
+        side1: '#462a2a',
+        side2: '#503232',
+        beat: '#cccccc',
+        divider: '#777777',
+        waveform: '#646464',
+    } as Colors,
+    followCursor: true,
+    returnOnPause: false,
+    metronome: false,
+    volMaster: 0.8,
+    volMusic: 1,
+    volSe: 1,
+    volMetronome: 0.8,
+    mp3Kbps: 192,
+    autosaveMinutes: 2,
+    pvSpeed: 10,
+    pvNoteSize: 1,
+    pvConnectorOpacity: 0.5,
+    pvNoteskin: 'Aurora',
+    pvStage: 'Aurora',
+    pvBackground: true,
+    pvBlur: 0.2,
+    pvMask: '#000000',
+    pvMaskAlpha: 0.31,
+    pvParticleSize: 1,
+    pvBallSize: 1,
+    pvSpray: 1,
+    pvLock: false,
+    pvFloating: false,
+    pvOpacity: 0.85,
+    pvBox: [0.5, 0.04, 0.46] as [number, number, number],
+}
+export type Settings = typeof defaults
+
+const KEY = 'aurora-webedit-settings'
+const stored = (): Partial<Settings> => {
+    try {
+        return JSON.parse(localStorage.getItem(KEY) ?? '{}')
+    } catch {
+        return {}
+    }
+}
+const listeners = new Set<() => void>()
+let portrait = false
+
+const values: Settings = { ...defaults, ...stored() }
+values.colors = { ...defaults.colors, ...values.colors }
+
+/** Live settings. Assign to a key to change and remember it. */
+export const settings = new Proxy(values as Settings & { readonly sublanes: boolean; readonly portrait: boolean }, {
+    get: (t, k) =>
+        k === 'sublanes' ? (t.sublanesChoice === 'auto' ? !portrait : t.sublanesChoice === 'on')
+        : k === 'portrait' ? portrait
+        : Reflect.get(t, k),
+    set: (t, k, v) => {
+        Reflect.set(t, k, v)
+        try {
+            localStorage.setItem(KEY, JSON.stringify(t))
+        } catch {
+            // Private windows may refuse storage; the setting still holds for this visit
+        }
+        for (const l of listeners) l()
+        return true
+    },
+})
+export const setPortrait = (v: boolean) => {
+    if (v === portrait) return
+    portrait = v
+    for (const l of listeners) l()
+}
+export const onSettings = (fn: () => void) => void listeners.add(fn)
+export const defaultColors = defaults.colors

@@ -1,0 +1,49 @@
+# Aurora-eclipse-webedit
+
+Web editor for Aurora Eclipse charts, for phones, tablets and desktops. It opens and saves the same `.gz` charts as the desktop editor, [MMW4A](https://github.com/mUsman2003/MikuMikuWorld), and they play on [sonolus-esm-engine](https://github.com/NonSpicyBurrito/sonolus-esm-engine).
+
+Charts and songs stay in the browser. Nothing is uploaded.
+
+## Run it
+
+Needs Node 22 or newer.
+
+```sh
+npm ci
+npm run dev      # local server with live reload
+npm test         # save format and editing rules
+npm run build    # type check, then a static site in dist/
+```
+
+`dist/` works from any static host or subfolder. Serve it over HTTPS: browsers only allow video export there.
+
+## Where things are
+
+| Folder | What it does |
+| --- | --- |
+| `src/model` | Chart model, `.gz` reader and writer, sublayer baking, tempo, statistics |
+| `src/editor` | Undoable edits, modifiers, clipboard, selection |
+| `src/timeline` | Drawing the lane field, mouse and touch input |
+| `src/audio` | Playback, hit sounds, MP3 cutter |
+| `src/preview` | Bowl preview, video export |
+| `src/ui` | Layout, fan-out buttons, panels, keyboard |
+| `src/i18n` | `*.json` comes from MMW4A (`scripts/import-desktop-strings.mjs`), `web.ts` holds the web-only strings |
+| `src/store` | Settings, autosave, recent charts, songs |
+
+## Lanes
+
+The code uses Sonolus lanes everywhere: 0 is the center, -4 to 4 are the real lanes, half steps are sublanes, and ±5 and ±6 are for modifier objects. MMW4A's internal numbers are `sonolusLane * 2 + 8`.
+
+The web editor also saves a `lane` on waypoints, BPM changes and time signatures. Files without one put them on -6, 6 and 5.
+
+## Controls
+
+On touch, one finger edits and two fingers scroll or zoom. Press a button, slide to a choice and let go; a plain tap keeps the choices open. To use a modifier, hold it with one thumb and tap notes with the other hand. Letting go without tapping applies it to the selection, or keeps it for the next tap.
+
+The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
+
+## License
+
+The code is MIT licensed, see [LICENSE](LICENSE). The images and sounds in `public/res` come from MMW4A releases and are not covered by it.
+
+Full license texts are in [THIRD_PARTY.md](THIRD_PARTY.md). The save format and sublayer baking are translated from MMW4A (MIT, © 2022 Crash5b and contributors). The preview follows sonolus-esm-engine (MIT, © 2026 NonSpicyBurrito). MP3 encoding uses [lamejs](https://github.com/shijinyu/lamejs) (LGPL-3.0), MP4 files are written by [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT).
