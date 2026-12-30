@@ -48,15 +48,16 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .dock.left { grid-area: left; }
 .dock.right { grid-area: right; }
 .rails .dock { align-content: center; grid-auto-rows: minmax(40px, 62px); }
-.bottom .dock.left { grid-template-columns: repeat(3, 1fr); padding-right: 2px; }
-.bottom .dock.right { grid-template-columns: repeat(2, 1fr); padding-left: 2px; }
+.bottom .dock.left { grid-template-columns: repeat(3, 1fr); padding-right: 6px; }
+/* Modifiers on the left, tools and menus on the right: told apart by a line and a cooler tone */
+.bottom .dock.right { grid-template-columns: repeat(2, 1fr); padding-left: 6px; box-shadow: inset 2px 0 var(--line); --key: #1b3d54; }
 .bottom .dock { grid-auto-rows: 54px; }
-.fan-btn { border-radius: 10px; background: var(--raised); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; position: relative; touch-action: none; overflow: hidden; }
+.fan-btn { border-radius: 10px; background: var(--key, var(--raised)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; position: relative; touch-action: none; overflow: hidden; }
 .fan-btn .face { height: 26px; display: grid; place-items: center; font-weight: 700; }
 .fan-btn .face img { width: 26px; height: 26px; object-fit: contain; }
 .fan-btn .cap { font-size: 11px; color: var(--dim); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; }
 .fan-btn > * { pointer-events: none; }
-.fan-btn:hover { background: #2e3463; }
+.fan-btn:hover { background: color-mix(in srgb, var(--key, var(--raised)) 88%, #fff); }
 .fan-btn.open { background: var(--line); }
 .fan-btn.armed { background: var(--pick); color: #2a2400; }
 .fan-btn.armed .cap { color: #4a4000; }
