@@ -40,7 +40,7 @@ The web editor also saves a `lane` on waypoints, BPM changes and time signatures
 
 ## Controls
 
-On touch, one finger edits and two fingers scroll or zoom. Dragging in the thin gutters beside the lanes works like a scroll bar for the whole chart. Press a button, slide to a choice and let go; a plain tap keeps the choices open. To use a modifier, hold it with one thumb and tap notes with the other hand. Letting go without tapping applies it to the selection, or keeps it for the next tap.
+On touch, one finger edits and two fingers scroll or zoom. Dragging in the thin gutters beside the lanes works like a scroll bar for the whole chart. Press a button, slide to a choice and let go; a plain tap keeps the choices open. To use a modifier, hold it with one thumb and tap notes with the other hand. Letting go without tapping applies it to the selection, or keeps it for the next tap. The settings can also keep it on until it is tapped again, or never keep it.
 
 The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
 

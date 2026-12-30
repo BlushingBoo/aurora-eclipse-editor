@@ -458,7 +458,7 @@ export const PANELS: Record<PanelId, Panel> = {
                     void loadLanguage().then(() => app.rebuild('settings'))
                 })),
                 field(t('web_layout'), select([['auto', t('auto')], ['rails', t('web_layout_rails')], ['bottom', t('web_layout_bottom')]] as const, settings.layout, (v) => (setting('layout')(v), app.layout()))),
-                check(t('web_sticky'), settings.stickyMods, (v) => (setting('stickyMods')(v), app.editor.clearMods())),
+                field(t('web_mods_last'), select([['held', t('web_mods_held')], ['next', t('web_mods_next')], ['always', t('web_mods_always')]] as const, settings.modLasts, (v) => (setting('modLasts')(v), app.editor.clearMods()))),
                 check(t('web_pinch'), settings.pinchZoom, setting('pinchZoom')),
                 heading(t('timeline')),
                 field(t('web_sublanes'), select([['auto', t('auto')], ['on', t('web_on')], ['off', t('web_off')]] as const, settings.sublanesChoice, setting('sublanesChoice'))),

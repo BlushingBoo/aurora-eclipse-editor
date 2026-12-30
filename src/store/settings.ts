@@ -22,7 +22,8 @@ const defaults = {
     /** Whether half lanes are drawn. Unset follows the screen: off in portrait. */
     sublanesChoice: 'auto' as 'auto' | 'on' | 'off',
     layout: 'auto' as 'auto' | 'rails' | 'bottom',
-    stickyMods: false,
+    /** How long a modifier picked from a fan lasts: until tapped again, for the next note, or only while held. */
+    modLasts: 'next' as 'always' | 'next' | 'held',
     pinchZoom: true,
     noteSize: 1,
     waveform: true,
@@ -76,7 +77,9 @@ export type Settings = typeof defaults
 const KEY = 'aurora-webedit-settings'
 const stored = (): Partial<Settings> => {
     try {
-        return JSON.parse(localStorage.getItem(KEY) ?? '{}')
+        const { stickyMods, ...s } = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+        // This used to be a checkbox
+        return stickyMods ? { modLasts: 'always', ...s } : s
     } catch {
         return {}
     }

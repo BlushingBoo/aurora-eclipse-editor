@@ -190,11 +190,11 @@ export class App {
                 rows,
                 side: 'left',
                 hover: (id) => this.fanHover(mods, id as Mod | undefined),
-                choose: (id) => this.fanChoose(mods, id as Mod),
+                choose: (id, tapped) => this.fanChoose(mods, id as Mod, tapped),
                 tap: () => {
                     const armed = mods.some((m) => this.editor.mods.has(m))
                     if (armed) for (const m of mods) this.editor.setMod(m, false)
-                    return armed && !settings.stickyMods
+                    return armed && settings.modLasts !== 'always'
                 },
                 ...more,
             })
@@ -621,15 +621,15 @@ export class App {
     }
     /** While a finger rests on a choice it works like a held key. */
     private fanHover(mods: Mod[], id?: Mod) {
-        if (settings.stickyMods) return
+        if (settings.modLasts === 'always') return
         this.sliding = !!id
         if (!id) return void mods.forEach((m) => this.editor.setMod(m, false))
         this.used = this.oneShot = false
         for (const m of mods) this.editor.setMod(m, m === id)
     }
-    private fanChoose(mods: Mod[], id: Mod) {
+    private fanChoose(mods: Mod[], id: Mod, tapped: boolean) {
         const { editor } = this
-        if (settings.stickyMods) {
+        if (settings.modLasts === 'always') {
             const on = !editor.mods.has(id)
             if (on) this.exclusive(id)
             return editor.setMod(id, on)
@@ -639,6 +639,10 @@ export class App {
         if (used) return
         const editing = !SELECT_MODS.has(id)
         if (editing && editor.sel.size) return void editor.apply([...editor.sel], [id])
+        if (settings.modLasts === 'held') {
+            if (tapped) toast(t('web_mods_hold'))
+            return
+        }
         // Nothing was tapped yet: keep it ready. Edits last for one tap, selecting until switched off
         for (const m of mods) editor.setMod(m, false)
         for (const m of [...editor.mods]) editor.setMod(m, false)
@@ -648,7 +652,7 @@ export class App {
     private oneShot = false
     private modUsed() {
         if (this.sliding) this.used = true
-        if (!this.oneShot || settings.stickyMods) return
+        if (!this.oneShot || settings.modLasts === 'always') return
         this.oneShot = false
         queueMicrotask(() => this.editor.clearMods())
     }

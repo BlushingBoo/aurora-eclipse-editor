@@ -18,8 +18,8 @@ export interface FanOptions {
     cross?: boolean
     /** The finger slides over a choice, or off all of them. */
     hover?: (id?: string) => void
-    /** The finger lifts on a choice. `held` is false after a plain tap. */
-    choose: (id: string) => void
+    /** The finger lifts on a choice, or taps it in a fan that was left open. */
+    choose: (id: string, tapped: boolean) => void
     /** The button was tapped without sliding. Return true when that was handled. */
     tap?: () => boolean
     /** The finger rests on the button with no choice under it. */
@@ -143,7 +143,7 @@ export class Fan {
         const id = this.current
         if (id) {
             this.close()
-            this.o.choose(id)
+            this.o.choose(id, false)
         } else if (!this.moved && performance.now() - this.pressed < 400 && !this.o.used?.()) {
             if (this.o.tap?.()) this.close()
             else this.pin()
@@ -161,7 +161,7 @@ export class Fan {
             orb.el.addEventListener('click', () => {
                 if (orb.choice.disabled) return
                 this.close()
-                this.o.choose(orb.choice.id)
+                this.o.choose(orb.choice.id, true)
             })
         this.orbs[0]?.el.focus()
         layer.addEventListener('keydown', (e) => {
