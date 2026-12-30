@@ -173,3 +173,32 @@ describe('tempo tools', () => {
         expect(e.score.objs.get(id)!.tick).toBe(1440 * 4)
     })
 })
+
+describe('default sounds', () => {
+    const none = { tap: 0, flick: 0, hold: 0, tick: 0, conn: 0 } as const
+    beforeEach(() => {
+        settings.sfxDefaults = { tap: 2, flick: 3, hold: 4, tick: 1, conn: 2 }
+        return () => void (settings.sfxDefaults = { ...none })
+    })
+    const sounds = () => ofKind(e.score, 'note').sort((a, b) => a.tick - b.tick).map((n) => [n.sfx, n.connSfx])
+    test('go on new notes by kind', () => {
+        e.placeTap(0, 0, [])
+        e.placeTap(10, 0, ['flick-up'])
+        e.placeTap(20, 0, ['sfx-4'])
+        e.placeTap(30, 0, ['sfx-0', 'flick-left'])
+        expect(sounds()).toEqual([[2, 0], [3, 0], [4, 0], [3, 0]])
+    })
+    test('go on holds, their ticks and connectors', () => {
+        e.placeHold({ tick: 0, lane: 0 }, { tick: 960, lane: 0 }, [], ['flick-up'])
+        e.placeTick(240, 0, [])
+        e.placeTick(480, 0, ['hidden', 'conn-3'])
+        expect(sounds()).toEqual([[4, 0], [1, 2], [0, 3], [3, 2]])
+    })
+    test('come back with the Default modifiers', () => {
+        e.placeHold({ tick: 0, lane: 0 }, { tick: 960, lane: 0 }, ['sfx-1'], ['sfx-3', 'conn-4'])
+        const ids = [...e.score.objs.values()].filter((o) => o.kind === 'note').map((o) => o.id)
+        expect(sounds()).toEqual([[1, 0], [3, 4]])
+        e.apply(ids, ['sfx-0'])
+        expect(sounds()).toEqual([[4, 0], [1, 2]])
+    })
+})

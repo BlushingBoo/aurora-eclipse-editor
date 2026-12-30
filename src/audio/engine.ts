@@ -186,6 +186,22 @@ export class AudioEngine {
         this.live.add(s)
         s.onended = () => this.live.delete(s)
     }
+    /** Lets a single sound be heard right away, or half a second of a hold's. */
+    async tryOut(kind: Sound, sfx: Sfx) {
+        await this.unlock()
+        this.trial?.stop()
+        this.trial = undefined
+        const buffer = sfx !== 1 && this.samples.get(variant(kind, sfx))
+        if (!buffer) return
+        const s = this.ctx.createBufferSource()
+        s.buffer = buffer
+        s.loop = kind === 'connect'
+        s.connect(this.seGain)
+        s.start()
+        if (s.loop) s.stop(this.ctx.currentTime + 0.5)
+        this.trial = s
+    }
+    private trial?: AudioBufferSourceNode
     private schedule() {
         const until = this.from + (this.ctx.currentTime + LOOKAHEAD - this.startedAt) * this.rate
         while (this.nextEvent < this.events.length && this.events[this.nextEvent].time < until) this.fire(this.events[this.nextEvent++])

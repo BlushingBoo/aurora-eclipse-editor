@@ -1,4 +1,5 @@
-import { Flick, Obj, Sfx, Shorten, simlineDefault } from '../model/types'
+import { Flick, Note, Obj, Sfx, Shorten, simlineDefault } from '../model/types'
+import { settings } from '../store/settings'
 import { Draft } from './draft'
 
 /** Everything a held desktop key or a touch manifold can do to an object. */
@@ -75,12 +76,12 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
             if (o.role !== 'tap') d.patch(o, { step: 'hidden', flick: 'none', sfx: 0, shorten: 0 })
             break
         case 'sfx':
-            if (o.step !== 'hidden') d.patch(o, { sfx: +arg as Sfx })
-            // F5 resets both sounds on desktop
-            if (arg === '0' && o.hold) d.patch(d.note(id)!, { connSfx: 0 })
+            // F5 puts both sounds back to the chosen defaults on desktop
+            if (arg === '0') d.patch(o, defaultSounds(o))
+            else if (o.step !== 'hidden') d.patch(o, { sfx: +arg as Sfx })
             break
         case 'conn':
-            if (o.role === 'mid' || o.role === 'end') d.patch(o, { connSfx: +arg as Sfx })
+            if (o.role === 'mid' || o.role === 'end') d.patch(o, { connSfx: arg === '0' ? settings.sfxDefaults.conn : (+arg as Sfx) })
             break
         case 'sub':
             d.patch(o, { invertSim: true })
@@ -89,6 +90,22 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
             d.patch(o, { flick: 'none', step: 'normal', shorten: 0, invertSim: false })
             break
     }
+}
+
+/** The sounds a note of this kind starts with. */
+export const defaultSounds = (o: Pick<Note, 'role' | 'flick' | 'step'>): Pick<Note, 'sfx' | 'connSfx'> => {
+    const { tap, flick, hold, tick, conn } = settings.sfxDefaults
+    return {
+        sfx: o.step === 'hidden' ? 0 : o.flick !== 'none' ? flick : o.role === 'tap' ? tap : o.role === 'start' ? hold : tick,
+        connSfx: o.role === 'mid' || o.role === 'end' ? conn : 0,
+    }
+}
+/** Gives a new note its default sounds, except where a held modifier already picked one. */
+export const giveSounds = (d: Pick<Draft, 'note' | 'patch'>, id: number, mods: Mod[]) => {
+    const o = d.note(id)!
+    const { sfx, connSfx } = defaultSounds(o)
+    const picked = (family: string) => mods.some((m) => m.startsWith(family) && !m.endsWith('0'))
+    d.patch(o, { ...(picked('sfx-') ? {} : { sfx }), ...(picked('conn-') ? {} : { connSfx }) })
 }
 
 /** What the simline icon should say, or nothing when the note is on its default. */

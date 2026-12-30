@@ -8,7 +8,7 @@ import { writeLevel } from '../model/write'
 import { settings } from '../store/settings'
 import { Clip, clipCenter, clipRange, flipClip, flipObj, makeClip, pasteClip } from './clip'
 import { Draft } from './draft'
-import { applyMod, Mod, SELECT_MODS } from './mods'
+import { applyMod, giveSounds, Mod, SELECT_MODS } from './mods'
 
 export type Tool = 'select' | 'tap' | 'hold' | 'tick' | 'speed' | 'skip' | 'nhider' | 'chider' | 'sig' | 'bpm' | 'wp'
 export type SnapMode = 'absolute' | 'relative' | 'individual'
@@ -251,6 +251,7 @@ export class Editor {
         this.edit('Place note', (d) => {
             const n = d.add(this.newNote(tick, lane))
             for (const m of mods) if (m !== 'delete') applyMod(d, n.id, m)
+            giveSounds(d, n.id, mods)
         })
     }
     placeHold(a: { tick: number; lane: number }, b: { tick: number; lane: number }, startMods: Mod[], endMods = this.editMods) {
@@ -261,7 +262,9 @@ export class Editor {
             const e = d.add(this.newNote(b.tick, b.lane)) as Note
             d.addHold(s, [], e)
             for (const m of startMods) if (m !== 'delete') applyMod(d, s.id, m)
+            giveSounds(d, s.id, startMods)
             for (const m of endMods) if (m !== 'delete') applyMod(d, e.id, m)
+            giveSounds(d, e.id, endMods)
         })
     }
     /** Adds a tick to the hold that passes this point, or extends the nearest one below. */
@@ -279,6 +282,7 @@ export class Editor {
             } else d.holds.set(hold, { ...h, mids: [...h.mids, n.id] })
             d.touchHold(hold)
             for (const m of mods) if (m !== 'delete') applyMod(d, n.id, m)
+            giveSounds(d, n.id, mods)
         })
     }
     holdAt(tick: number, lane: number) {

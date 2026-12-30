@@ -1,4 +1,8 @@
+import type { Sfx } from '../model/types'
+
 export type SnapMode = 'absolute' | 'relative' | 'individual'
+
+export type SfxDefaults = Record<'tap' | 'flick' | 'hold' | 'tick' | 'conn', Sfx>
 
 export interface Colors {
     lane: string
@@ -24,6 +28,8 @@ const defaults = {
     layout: 'auto' as 'auto' | 'rails' | 'bottom',
     /** How long a modifier picked from a fan lasts: until tapped again, for the next note, or only while held. */
     modLasts: 'next' as 'always' | 'next' | 'held',
+    /** Sounds that new notes start with, as in MMW4A's defaults window. */
+    sfxDefaults: { tap: 0, flick: 0, hold: 0, tick: 0, conn: 0 } as SfxDefaults,
     pinchZoom: true,
     noteSize: 1,
     waveform: true,
@@ -88,6 +94,7 @@ const listeners = new Set<() => void>()
 let portrait = false
 
 const values: Settings = { ...defaults, ...stored() }
+values.sfxDefaults = { ...defaults.sfxDefaults, ...values.sfxDefaults }
 values.colors = { ...defaults.colors, ...values.colors }
 
 /** Live settings. Assign to a key to change and remember it. */

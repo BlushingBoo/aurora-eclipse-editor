@@ -184,6 +184,14 @@ a.btn { color: inherit; text-decoration: none; text-align: center; }
 .ask { background: var(--panel); color: var(--text); border: 0; border-radius: 14px; padding: 18px; width: min(380px, 88vw); }
 .ask::backdrop { background: #080a18b3; }
 .ask p { margin: 0 0 16px; }
+.ask h2 { margin: 0 0 6px; font-size: 16px; }
+.sfx-defaults { display: grid; gap: 8px; margin-bottom: 16px; }
+.sfx-defaults hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
+@media (max-height: 460px) {
+    .ask:has(.sfx-defaults) { width: min(600px, 88vw); padding: 14px 18px; }
+    .sfx-defaults { grid-template-columns: 1fr 1fr; column-gap: 24px; }
+    .sfx-defaults hr { display: none; }
+}
 .toast { position: fixed; z-index: 99; left: 50%; top: 56px; transform: translateX(-50%); background: var(--text); color: var(--night); font-weight: 600; border-radius: 9px; padding: 8px 14px; max-width: 86vw; pointer-events: none; }
 .toast.bad { background: var(--bad); color: #2b0505; }
 .menu { position: fixed; z-index: 60; background: var(--panel); border-radius: 10px; padding: 5px; box-shadow: 0 6px 26px #000b; display: grid; min-width: 190px; max-height: 90vh; overflow: auto; }

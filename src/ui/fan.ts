@@ -22,6 +22,8 @@ export interface FanOptions {
     choose: (id: string, tapped: boolean) => void
     /** The button was tapped without sliding. Return true when that was handled. */
     tap?: () => boolean
+    /** The button was tapped twice in a row. */
+    twice?: () => void
     /** The finger rests on the button with no choice under it. */
     hold?: (on: boolean) => void
     /** Something was done while holding, so letting go should not pin the fan. */
@@ -59,6 +61,7 @@ export class Fan {
     private pointer?: number
     private origin = { x: 0, y: 0 }
     private pressed = 0
+    private tapped = -Infinity
     private current?: string
     private moved = false
     /** Middle of a cross that opened around its button. */
@@ -95,7 +98,7 @@ export class Fan {
     private down(e: PointerEvent) {
         if (e.button) return
         e.preventDefault()
-        if (this.layer) return this.close()
+        if (this.layer) return this.isTwice() ? this.runTwice() : this.close()
         this.el.setPointerCapture(e.pointerId)
         this.pointer = e.pointerId
         this.origin = { x: e.clientX, y: e.clientY }
@@ -145,9 +148,19 @@ export class Fan {
             this.close()
             this.o.choose(id, false)
         } else if (!this.moved && performance.now() - this.pressed < 400 && !this.o.used?.()) {
+            if (this.isTwice()) return this.runTwice()
+            this.tapped = performance.now()
             if (this.o.tap?.()) this.close()
             else this.pin()
         } else this.close()
+    }
+    private isTwice() {
+        return !!this.o.twice && performance.now() - this.tapped < 380
+    }
+    private runTwice() {
+        this.tapped = -Infinity
+        this.close()
+        this.o.twice!()
     }
     /** Leaves the fan open for tapping. */
     private pin() {
@@ -155,7 +168,14 @@ export class Fan {
         this.o.hold?.(false)
         layer.classList.add('pinned')
         layer.addEventListener('pointerdown', (e) => {
-            if (e.target === layer) this.close()
+            if (e.target !== layer) return
+            // The open fan covers its button, so the second tap lands here
+            const r = this.el.getBoundingClientRect()
+            const on = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+            if (on && this.isTwice()) {
+                e.preventDefault()
+                this.runTwice()
+            } else this.close()
         })
         for (const orb of this.orbs)
             orb.el.addEventListener('click', () => {

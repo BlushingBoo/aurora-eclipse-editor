@@ -11,6 +11,7 @@ import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
 import { ask, button, h, iconButton, pickFile, toast } from './dom'
 import { exportPanel } from './exportPanel'
+import { openSfxDefaults } from './sfxDefaults'
 import { sonolusPanel } from './sonolusPanel'
 
 export type PanelId =
@@ -85,10 +86,10 @@ const beatOf = (app: App, tick: number) => {
 // ---- properties -------------------------------------------------------------
 
 const FLICKS = ['none', 'up', 'left', 'down', 'right'] as const
-const sfxOptions = (): [Note['sfx'], string][] => [[0, t('default')], [1, t('web_mute')], [2, 'Alt 2'], [3, 'Alt 3'], [4, 'Alt 4']]
+export const sfxOptions = (): [Note['sfx'], string][] => [[0, t('web_default')], [1, t('web_mute')], [2, 'Alt 2'], [3, 'Alt 3'], [4, 'Alt 4']]
 
 /** The value every object agrees on, or nothing when they differ. */
-const shared = <T, V>(all: T[], get: (o: T) => V): V | undefined => (all.every((o) => get(o) === get(all[0])) ? get(all[0]) : undefined)
+export const shared = <T, V>(all: T[], get: (o: T) => V): V | undefined => (all.every((o) => get(o) === get(all[0])) ? get(all[0]) : undefined)
 
 const properties = (app: App) => {
     const { editor } = app
@@ -222,7 +223,7 @@ export const PANELS: Record<PanelId, Panel> = {
                     button(t('web_open_music'), () => void app.openMusic()),
                     tile('files', t('open_recent')),
                     tile('sonolus', t('web_sonolus')),
-                    button(t('web_song_editor'), () => app.openSong('timing')), button(t('web_cutter'), () => app.openSong('cut'))),
+                    button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
                 h('div', { className: 'tiles' },
                     tile('chart', t('chart_properties')),
                     tile('properties', t('note_properties')),
@@ -257,7 +258,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 heading(t('audio')),
                 field(t('music_file'), button(session.musicName ?? t('web_open_music'), () => void app.openMusic())),
                 field(t('music_offset') + ' (ms)', number(editor.score.musicOffset, (v) => editor.edit('Music offset', (d) => (d.musicOffset = v)))),
-                h('div', { className: 'row' }, button(t('web_song_editor'), () => app.openSong('timing')), button(t('web_cutter'), () => app.openSong('cut'))),
+                h('div', { className: 'row' }, button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
             ]
         },
     },
@@ -461,6 +462,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 })),
                 field(t('web_layout'), select([['auto', t('auto')], ['rails', t('web_layout_rails')], ['bottom', t('web_layout_bottom')]] as const, settings.layout, (v) => (setting('layout')(v), app.layout()))),
                 field(t('web_mods_last'), select([['held', t('web_mods_held')], ['next', t('web_mods_next')], ['always', t('web_mods_always')]] as const, settings.modLasts, (v) => (setting('modLasts')(v), app.editor.clearMods()))),
+                button(t('web_sfx_defaults') + '…', () => openSfxDefaults(app)),
                 check(t('web_pinch'), settings.pinchZoom, setting('pinchZoom')),
                 heading(t('timeline')),
                 field(t('web_sublanes'), select([['auto', t('auto')], ['on', t('web_on')], ['off', t('web_off')]] as const, settings.sublanesChoice, setting('sublanesChoice'))),

@@ -15,6 +15,7 @@ import { TimelineView } from '../timeline/view'
 import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
+import { openSfxDefaults } from './sfxDefaults'
 import { SongEditor } from './songEditor'
 import { presetIntro } from './exportPanel'
 import type { Loaded } from '../store/sonolus'
@@ -223,11 +224,13 @@ export class App {
             c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
         ]], ['skip', 'hidden'])
         const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
-            [1, 2, 3, 4, 0].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : n ? `${n}` : t('default')), {
-                ...(n ? { img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]) } : { text: '1' }),
+            [1, 2, 3, 4, 0].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : n ? `${n}` : t('web_default')), {
+                ...(n ? { img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]) } : { text: Object.values(settings.sfxDefaults).some(Boolean) ? '↺' : '1' }),
                 color: kind === 'conn' ? '#53d06a' : '#dfe6ff',
             }))
-        add('web_sfx', () => img(tl('SFX_Alt2')), () => [sounds('sfx'), sounds('conn')], ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'])
+        add('web_sfx', () => img(tl('SFX_Alt2')), () => [sounds('sfx'), sounds('conn')], ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'], {
+            twice: () => openSfxDefaults(this),
+        })
         add('web_selection', () => document.createTextNode('▣'), () => [
             [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { text: '↺' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
             [c('sel-group', t('web_hold_group'), { img: tl('note_grouped_marker') }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '±' })],
@@ -504,7 +507,7 @@ export class App {
         if (names[m]) return t(names[m]!)
         if (family === 'flick') return t('flick_' + arg)
         if (family === 'win') return t(arg)
-        if (family === 'sfx' || family === 'conn') return `${t(family === 'sfx' ? 'web_sfx' : 'web_connector')}: ${arg === '0' ? t('default') : arg === '1' ? t('web_mute') : arg}`
+        if (family === 'sfx' || family === 'conn') return `${t(family === 'sfx' ? 'web_sfx' : 'web_connector')}: ${arg === '0' ? t('web_default') : arg === '1' ? t('web_mute') : arg}`
         return ({ 'big+': '+1', 'big-': '−1', 'small+': '+0.1', 'small-': '−0.1' } as Record<string, string>)[m]
     }
     refreshBar() {
@@ -577,8 +580,9 @@ export class App {
         if (this.root.className === 'bottom') this.root.append(el)
         this.renderPanel(true)
     }
-    /** Opens the page for timing and cutting the song. */
-    openSong(tab: 'timing' | 'cut') {
+    /** The page for timing and cutting the song opens where it was last. */
+    songTab: 'timing' | 'cut' = 'timing'
+    openSong(tab = this.songTab) {
         if (!this.audio.music) return void this.openMusic().then(() => this.audio.music && this.openSong(tab))
         this.pause()
         this.closePanel()

@@ -1,5 +1,5 @@
 import { Editor } from '../editor/editor'
-import { applyMod, Mod, STEPPING_MODS } from '../editor/mods'
+import { applyMod, giveSounds, Mod, STEPPING_MODS } from '../editor/mods'
 import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
 import { settings } from '../store/settings'
 import { Box, Ghost, TimelineView } from './view'
@@ -421,6 +421,7 @@ export class TimelineInput {
             patch: (x: Obj, c: Partial<Obj>) => (objs.set(-1, { ...x, ...c } as Obj), objs.get(-1)),
         }
         for (const m of mods) if (m !== 'delete' && !isTiming(objs.get(-1)!)) applyMod(box as never, -1, m)
+        if (o.kind === 'note') giveSounds(box as never, -1, mods)
         return objs.get(-1)!
     }
 

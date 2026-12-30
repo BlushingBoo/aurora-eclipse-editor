@@ -22,7 +22,7 @@ const SPEEDS = [1, 0.75, 0.5, 0.25]
 
 /** The song on a full page: tempo and offset against the sound, and cutting. */
 export class SongEditor {
-    private el = h('div', { className: 'song', role: 'dialog', aria: { modal: 'true', label: t('web_song_editor') } })
+    private el = h('div', { className: 'song', role: 'dialog', aria: { modal: 'true', label: `${t('web_cut_tab')}/${t('web_timing')}` } })
     private view: SongView
     private player: TimingPlayer
     private worker = new Worker(new URL('../timing/analysis.worker.ts', import.meta.url), { type: 'module' })
@@ -235,7 +235,7 @@ export class SongEditor {
     // ---- the page -------------------------------------------------------------
 
     show(tab: Tab) {
-        this.tab = tab
+        this.tab = this.app.songTab = tab
         this.audition?.stop()
         this.player.stop()
         this.player.loop = undefined
