@@ -17,6 +17,8 @@ export interface FanOptions {
     rows: () => (Choice | undefined)[][]
     /** Every choice sits right behind the one before it in the inner row. */
     aligned?: boolean
+    /** At the bottom of the screen, every row starts as far to the side as it can instead of around the middle. */
+    lean?: boolean
     /** Four choices around the finger, picked by direction: up, left, down, right. */
     cross?: boolean
     /** The finger slides over a choice, or off all of them. */
@@ -285,7 +287,8 @@ export class Fan {
         const edge = sign > 0 ? c.x : innerWidth - c.x
         const inward = Math.min(1, edge / (innerWidth / 2))
         const [a0, most] = low ? [4, 162] : c.y < innerHeight * 0.3 ? [-80, 25] : [-62, 62]
-        const aim = low ? 48 + 42 * inward : 0
+        // The left thumb should not have to reach over to the right, so there the fans near the middle lean left
+        const aim = low ? 48 + (sign > 0 ? 77 : 42) * inward : 0
         const out: [number, number][] = []
         const placed: [number, number][][] = []
         let radius = FIRST
@@ -315,7 +318,7 @@ export class Fan {
             const a1 = end()
             const step = ((GAP / radius) * 180) / Math.PI
             const half = (step * gaps) / 2
-            const mid = Math.min(a1 - half, Math.max(a0 + half, aim))
+            const mid = Math.min(a1 - half, Math.max(a0 + half, low && this.o.lean ? 180 : aim))
             placed.push(
                 row.map((_, i) => {
                     const a = ((mid + half - step * i) * Math.PI) / 180

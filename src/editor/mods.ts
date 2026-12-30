@@ -10,6 +10,8 @@ export type Mod =
     | 'sfx-1' | 'sfx-2' | 'sfx-3' | 'sfx-4' | 'sfx-0'
     | 'conn-1' | 'conn-2' | 'conn-3' | 'conn-4' | 'conn-0'
     | 'ease' | 'sub'
+    /** Z in halves, for buttons: the simline of notes, and what kind of speed, skip or hider a modifier is. */
+    | 'sim' | 'type'
     | 'big+' | 'big-' | 'small+' | 'small-'
     | 'mark' | 'unmark' | 'reset'
     | 'sel-toggle' | 'sel-box' | 'sel-group' | 'sel-group-toggle' | 'delete'
@@ -38,21 +40,21 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
     const step = STEP[mod]
     if (o.kind === 'speed') {
         if (mod === 'ease') d.patch(o, { ease: true })
-        else if (mod === 'sub') d.patch(o, { add: true })
+        else if (mod === 'sub' || mod === 'type') d.patch(o, { add: true })
         else if (mod === 'reset') d.patch(o, { ease: false, add: false })
         else if (step) d.patch(o, { speed: round3(o.speed + step) })
         return
     }
     if (o.kind === 'skip') {
         if (mod === 'ease') d.patch(o, { product: true })
-        else if (mod === 'sub') d.patch(o, { late: true })
+        else if (mod === 'sub' || mod === 'type') d.patch(o, { late: true })
         else if (mod === 'reset') d.patch(o, { product: false, late: false })
         else if (step) d.patch(o, { skip: round3(o.skip + step) })
         return
     }
     if (o.kind === 'hider') {
         if (mod === 'ease') d.patch(o, { ease: true })
-        else if (mod === 'sub') d.patch(o, { mult: true })
+        else if (mod === 'sub' || mod === 'type') d.patch(o, { mult: true })
         else if (mod === 'reset') d.patch(o, { ease: false, mult: false })
         else if (step) d.patch(o, { opacity: Math.min(100, Math.max(o.sub && !o.mult ? -100 : 0, o.opacity + Math.round(step * 10))) })
         return
@@ -86,6 +88,7 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
             if (o.role === 'mid' || o.role === 'end') d.patch(o, { connSfx: arg === '0' ? settings.sfxDefaults.conn : (+arg as Sfx) })
             break
         case 'sub':
+        case 'sim':
             d.patch(o, { invertSim: true })
             break
         case 'reset':

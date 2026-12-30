@@ -239,10 +239,17 @@ export class App {
             c('flick-down', t('down'), { img: skin('timeline_flick_down'), color: '#9a4dff' }),
             c('flick-right', t('right'), { img: skin('timeline_flick_right'), color: '#ff9a3a' }),
         ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right'], { cross: true })
-        add('web_tick', () => img(skin('timeline_hold_step_normal')), () => [[
-            c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
-            c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
-        ]], ['skip', 'hidden'])
+        add('web_subtyping', () => img(skin('timeline_hold_step_normal')), () => [
+            [
+                c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
+                c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
+            ],
+            [
+                c('sim', t('web_simline'), { img: tl('simline_disabled') }), c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
+                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('mark', t('web_mark'), { img: tl('timeline_question_comment') }),
+                c('unmark', t('web_unmark'), { text: '×' }),
+            ],
+        ], ['skip', 'hidden', 'sim', 'type', 'ease', 'mark', 'unmark', 'sub'], { lean: true })
         const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
             [1, 2, 3, 4].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : `${n}`), {
                 img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]),
@@ -285,11 +292,7 @@ export class App {
         })
         add('web_values', () => img(skin('speed_change_positive')), () => [
             [c('small-', '−0.1', { text: '−' }), c('small+', '+0.1', { text: '+' }), c('big-', '−1', { text: '−−' }), c('big+', '+1', { text: '++' })],
-            [
-                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('sub', t('web_sub'), { img: tl('simline_disabled') }),
-                c('mark', t('web_mark'), { img: tl('timeline_question_comment') }), c('unmark', t('web_unmark'), { text: '×' }),
-            ],
-        ], ['big+', 'big-', 'small+', 'small-', 'ease', 'sub', 'mark', 'unmark'])
+        ], ['big+', 'big-', 'small+', 'small-'])
         return left
     }
 
@@ -546,7 +549,7 @@ export class App {
         const [family, arg] = m.split('-')
         const names: Partial<Record<Mod, string>> = {
             'sel-toggle': 'web_toggle', 'sel-box': 'web_box', 'sel-group': 'web_hold_group', 'sel-group-toggle': 'web_hold_group_toggle',
-            reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
+            reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', sim: 'web_simline', type: 'web_subtype', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
         }
         if (names[m]) return t(names[m]!)
         if (family === 'flick') return t('flick_' + arg)
@@ -1018,12 +1021,9 @@ export class App {
         } catch {
             return toast(t('error_load_music_file'), true)
         }
-        try {
-            this.session.musicId = await library.addMusic(f, name)
-        } catch {
-            this.session.musicId = undefined
-            toast(t('web_storage_full'), true)
-        }
+        // Awaited first: autosaving puts a new object in `this.session`, and the old one must not get the song
+        const id = await library.addMusic(f, name).catch(() => void toast(t('web_storage_full'), true))
+        this.session.musicId = id ?? undefined
         this.session.musicName = name
         this.session.originalId = original?.id
         this.session.originalName = original?.name
