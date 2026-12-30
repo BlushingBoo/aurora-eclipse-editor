@@ -15,7 +15,7 @@ import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
 import { IconName, ask, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
-import { PanelId, PANELS, SPEEDS, times } from './panels'
+import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
 import { allowSecondFinger } from './secondFinger'
@@ -23,6 +23,7 @@ import { picture } from './picture'
 import { fitControls, uiScale } from './scale'
 import { SongEditor } from './songEditor'
 import { dialButton } from './dialButton'
+import { nearSpeed, partToSpeed, speedToPart, times } from './speed'
 import { presetIntro } from './exportPanel'
 import type { Loaded } from '../store/sonolus'
 
@@ -408,13 +409,9 @@ export class App {
             },
             step: (v, way) => v * 1.1 ** way,
         })
-        const [slow, fast] = SPEEDS
-        const near = (v: number) => Math.min(fast, Math.max(slow, Math.round(v * 20) / 20))
         this.speed = dialButton({
             name: t('web_speed'), icon: 'speed', get: () => this.rate, set: (v) => this.setRate(v), show: times,
-            toPart: (v) => (v - slow) / (fast - slow),
-            toValue: (p) => near(slow + p * (fast - slow)),
-            step: (v, way) => near(v + way * 0.05),
+            toPart: speedToPart, toValue: partToSpeed, step: (v, way) => nearSpeed(v + way * 0.05),
         })
         const division = h('select', { title: t('custom_division') }, ...[...new Set([...DIVISIONS, settings.division])].sort((a, b) => a - b).map((d) => h('option', { value: String(d), selected: d === settings.division }, '1/' + d)), h('option', { value: '0' }, t('custom').trim() + '…'))
         division.onchange = () => {
@@ -1092,7 +1089,7 @@ export class App {
         const name = info.title.replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').slice(0, 100)
         if (!(await this.loadChart(chart, name + '.gz'))) return
         await this.attachSong(song, name)
-        await presetIntro({ title: info.title, credits: [info.artists, info.author && `Chart: ${info.author}`].filter(Boolean).join('\n'), level: info.rating, cover })
+        await presetIntro(this.editor.fileName.replace(/\.gz$/, ''), { title: info.title, credits: [info.artists, info.author && `Chart: ${info.author}`].filter(Boolean).join('\n'), level: info.rating, cover })
         if (!background) return
         this.setBackground('preview', background.image)
         borrowLook(background.blur, background.mask)

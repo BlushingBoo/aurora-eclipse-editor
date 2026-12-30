@@ -1,4 +1,5 @@
 import { readNumber } from './parse'
+import { partToSpeed, speedToPart, times } from './speed'
 import { colorField } from './color'
 import { Clip, clipRange } from '../editor/clip'
 import { item, num } from '../model/entities'
@@ -92,9 +93,6 @@ export const slider = (value: number, min: number, max: number, step: number, se
     return h('div', { className: 'ranged' }, i, out)
 }
 const percent = (v: number) => Math.round(v * 100) + '%'
-/** Slowest and fastest playback. */
-export const SPEEDS = [0.25, 2] as const
-export const times = (v: number) => +v.toFixed(2) + '×'
 const heading = (s: string) => h('h3', {}, s)
 const hint = (s: string) => h('p', { className: 'hint' }, s)
 const setting = <K extends keyof Settings>(k: K) => (v: Settings[K]) => void ((settings as Settings)[k] = v)
@@ -459,7 +457,7 @@ export const PANELS: Record<PanelId, Panel> = {
         body: (app) => {
             const vol = (k: 'volMaster' | 'volMusic' | 'volSe' | 'volMetronome') => slider(settings[k], 0, 1, 0.01, (v) => (setting(k)(v), app.audio.applyVolumes()), percent)
             return [
-                field(t('web_speed'), slider(app.rate, ...SPEEDS, 0.05, (v) => app.setRate(v), times)),
+                field(t('web_speed'), slider(speedToPart(app.rate), 0, 1, 0.001, (p) => partToSpeed(p) !== app.rate && app.setRate(partToSpeed(p)), (p) => times(partToSpeed(p)))),
                 check(t('metronome'), settings.metronome, (v) => (setting('metronome')(v), app.audio.applyVolumes(), app.refreshBar())),
                 check(t('web_follow'), settings.followCursor, setting('followCursor')),
                 check(t('return_to_last_tick'), settings.returnOnPause, setting('returnOnPause')),

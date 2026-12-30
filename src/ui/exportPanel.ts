@@ -13,24 +13,43 @@ let options: VideoOptions | undefined
 let backgroundName = ''
 let coverName = ''
 
-const setup = (name: string) =>
-    (options ??= {
+/** The chart that the slide's texts are for. */
+let chartName: string | undefined
+/** What a downloaded level put on the slide. */
+let preset: { credits: string; cover?: ImageBitmap } | undefined
+
+const setup = (name: string) => {
+    const o = (options ??= {
         height: 720, fps: 60, codec: 'avc', music: true, sounds: true, delay: 0, from: 0, to: 0, fadeOut: 1, waypoints: false,
         videoOffset: 0, videoSync: true,
-        intro: { on: false, style: 'stars', title: name, credits: '', tier: 'Expert', level: '', seconds: 3, accent: '#4a94ff' },
+        intro: { on: false, style: 'stars', title: '', credits: '', tier: 'Expert', level: '', seconds: 3, accent: '#4a94ff' },
     })
-/** Fills the intro slide from a downloaded level. */
-export const presetIntro = async (intro: { title: string; credits: string; level: string; cover?: Blob }) => {
-    const o = setup(intro.title)
+    if (name !== chartName) {
+        // Another chart starts over with its own title, level and length, as in MMW4A. The rest is the user's, unless a level brought it
+        const { intro } = o
+        ;[intro.title, intro.level] = [name, '']
+        if (preset) {
+            if (intro.credits === preset.credits) intro.credits = ''
+            if (intro.cover === preset.cover) [intro.cover, coverName] = [undefined, '']
+            preset = undefined
+        }
+        chartName = name
+        o.from = o.to = 0
+    }
+    return o
+}
+/** Fills the intro slide from a downloaded level, which was opened as the chart `name`. */
+export const presetIntro = async (name: string, from: { title: string; credits: string; level: string; cover?: Blob }) => {
+    const { intro } = setup(name)
     let cover: ImageBitmap | undefined
     try {
-        cover = intro.cover && (await createImageBitmap(intro.cover))
+        cover = from.cover && (await createImageBitmap(from.cover))
     } catch {
         // Not a picture this browser knows
     }
-    Object.assign(o.intro, { title: intro.title, credits: intro.credits, level: intro.level, cover })
-    coverName = cover ? intro.title : ''
-    o.from = o.to = 0
+    Object.assign(intro, { title: from.title, credits: from.credits, level: from.level, cover })
+    preset = { credits: from.credits, cover }
+    coverName = cover ? from.title : ''
 }
 
 export const exportPanel = (app: App): Node[] => {
