@@ -20,7 +20,7 @@ import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
 import { allowSecondFinger } from './secondFinger'
 import { picture } from './picture'
-import { fitControls } from './scale'
+import { fitControls, uiScale } from './scale'
 import { SongEditor } from './songEditor'
 import { zoomButton } from './zoomButton'
 import { presetIntro } from './exportPanel'
@@ -71,6 +71,7 @@ export class App {
     private mid!: HTMLElement
     private statusEl!: HTMLElement
     private pasteBar!: HTMLElement
+    private fullBtn!: HTMLElement
     private nameEl!: HTMLElement
     private timeEl!: HTMLElement
     private playBtn!: HTMLButtonElement
@@ -112,6 +113,11 @@ export class App {
                 this.lastPreview = ''
             })
         new ResizeObserver(() => (this.pvSize = undefined)).observe(this.pvCanvas)
+        document.addEventListener('fullscreenchange', () => {
+            const now = document.fullscreenElement
+            this.fullBtn.replaceChildren(icon(now ? 'unfull' : 'full'))
+            this.stageEl.querySelector('.tools .full')?.replaceChildren(icon(now === this.stageEl ? 'unfull' : 'full'))
+        })
         this.input = new TimelineInput(this.view, this.editor, {
             editObject: (id) => this.editObject(id),
             contextMenu: (x, y) => this.contextMenu(x, y),
@@ -194,7 +200,14 @@ export class App {
             button(t('web_place_here'), () => this.editor.confirmPaste(this.input.pasteTick, this.input.pasteLane), 'primary'),
             iconButton('close', t('cancel'), () => this.editor.cancelPaste()))
         this.stageEl = this.buildStage()
-        this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.pasteBar, this.stageEl)
+        // All of the editor, so nothing is out of reach; what goes are the bars of the browser and the phone
+        this.fullBtn = iconButton('full', t('web_fullscreen'), () => {
+            if (document.fullscreenElement) void document.exitFullscreen()
+            else void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
+        }, 'full')
+        if (document.fullscreenElement) this.fullBtn.replaceChildren(icon('unfull'))
+        this.fullBtn.hidden = !document.fullscreenEnabled
+        this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.fullBtn, this.pasteBar, this.stageEl)
 
         const bar = this.buildBar()
         allowSecondFinger(top)
@@ -435,9 +448,10 @@ export class App {
                     this.refreshBar()
                 }, 'lock'),
                 iconButton('full', t('web_fullscreen'), () => {
-                    if (document.fullscreenElement) void document.exitFullscreen()
+                    // On top of the editor's own full screen, and back to that
+                    if (document.fullscreenElement === el) void document.exitFullscreen()
                     else void el.requestFullscreen?.()
-                })))
+                }, 'full')))
         // The pane keeps its place as fractions, so it survives a resize
         const move = (target: HTMLElement, change: (dx: number, dy: number, from: [number, number, number]) => [number, number, number]) => {
             target.onpointerdown = (e) => {
@@ -489,6 +503,9 @@ export class App {
     private resizeView() {
         this.view.resize()
         this.statusEl.style.left = this.view.left + 5 + 'px'
+        const right = this.view.width - this.view.right + 6
+        this.fullBtn.style.right = right + 'px'
+        this.statusEl.style.right = right + (this.fullBtn.hidden ? 0 : 42 * uiScale()) + 'px'
     }
     layoutStage() {
         const float = settings.pvFloating && this.showing === 'timeline'

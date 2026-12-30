@@ -40,6 +40,7 @@ const ICONS = {
     pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
     metronome: 'M9 4h6l4 16H5zM12 15l6-9',
     full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    unfull: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
     lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
     refresh: 'M20 5v5h-5M20 10a8 8 0 1 0 1 5',
 } as const

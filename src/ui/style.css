@@ -47,7 +47,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .mid canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .status { position: absolute; left: 6px; top: 6px; right: 6px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; font-size: 12px; font-weight: 600; }
 /* The map shown while several fingers scroll needs the whole field */
-.mapped ~ .status { visibility: hidden; }
+.mapped ~ :is(.status, .full) { visibility: hidden; }
+/* Over the floating preview, which often sits in the same corner */
+.mid > .full { position: absolute; top: 6px; z-index: 6; background: #11132ab3; }
+.stage:not(.float) { z-index: 7; }
 .status span { background: #11132ad9; border-radius: 5px; padding: 2px 7px; max-width: 45vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .armed { background: var(--pick); color: #2a2400; }
 .status .count { color: var(--pick); }
