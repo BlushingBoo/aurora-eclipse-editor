@@ -18,6 +18,31 @@ export const image = (path: string) => {
     return ready(i)
 }
 
+const halves = new WeakMap<HTMLImageElement, CanvasImageSource[]>()
+const half = (from: CanvasImageSource, w: number, h: number): CanvasImageSource => {
+    const c = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h })
+    const ctx = c.getContext('2d') as CanvasRenderingContext2D | null
+    ctx?.drawImage(from, 0, 0, w, h)
+    return 'transferToImageBitmap' in c ? c.transferToImageBitmap() : c
+}
+/**
+ * The picture for drawing it `px` wide. Below half its size browsers skip pixels, which
+ * makes edges jagged, so then it is one that was halved cleanly, as often as needed.
+ */
+export const fitted = (img: HTMLImageElement, px: number): CanvasImageSource => {
+    let [w, h] = [img.naturalWidth, img.naturalHeight]
+    if (w / 2 < px || w < 16) return img
+    let made = halves.get(img)
+    if (!made) halves.set(img, (made = []))
+    let out: CanvasImageSource = img
+    for (let i = 0; w / 2 >= px && w >= 16; i++) {
+        w = Math.round(w / 2)
+        h = Math.max(1, Math.round(h / 2))
+        out = made[i] ??= half(out, w, h)
+    }
+    return out
+}
+
 export const NOTESKINS = ['Aurora', 'Legacy', 'Transparence', 'TranspARROWS', 'TRIsparence', 'WhiteVoidA', 'WhiteVoidB', 'WhiteVoidC', 'WhiteVoidD']
 export const STAGESKINS = ['Aurora', 'Eclipse']
 

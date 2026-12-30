@@ -6,7 +6,7 @@ import {
 } from '../model/types'
 import { simlines } from '../model/write'
 import { settings } from '../store/settings'
-import { image, sprite } from './sprites'
+import { fitted, image, sprite } from './sprites'
 
 export interface Box {
     x0: number
@@ -557,7 +557,7 @@ export class TimelineView {
 
     private put(name: string, x: number, y: number, w: number, h = w) {
         const i = sprite(name)
-        if (i) this.ctx.drawImage(i, x - w / 2, y - h / 2, w, h)
+        if (i) this.ctx.drawImage(fitted(i, w * this.dpr), x - w / 2, y - h / 2, w, h)
     }
 
     /** Placements follow drawNote and friends in MMW4A's ScoreEditorTimeline.cpp. */

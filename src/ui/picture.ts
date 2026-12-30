@@ -3,6 +3,8 @@
  * like and decode it again later; Firefox on phones does so all the time, and shows
  * nothing until it is done. What is drawn on a canvas stays.
  */
+import { fitted } from '../timeline/sprites'
+
 interface Kept {
     pixels?: HTMLCanvasElement
     /** Those that were asked for before the picture was there. */
@@ -13,7 +15,7 @@ const kept = new Map<string, Kept>()
 const SIZE = Math.max(96, Math.ceil(34 * Math.min(4, devicePixelRatio)))
 
 // Meant for canvases that are read often, this also keeps them out of the graphics memory, which phones may clear in the background
-const paint = (canvas: HTMLCanvasElement, from: HTMLImageElement | HTMLCanvasElement, w: number, h: number) => {
+const paint = (canvas: HTMLCanvasElement, from: CanvasImageSource, w: number, h: number) => {
     Object.assign(canvas, { width: w, height: h })
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!
     ctx.imageSmoothingQuality = 'high'
@@ -30,7 +32,7 @@ export const keepPicture = (src: string): Kept => {
     i.onload = () => {
         const s = SIZE / Math.max(i.naturalWidth, i.naturalHeight)
         const pixels = document.createElement('canvas')
-        paint(pixels, i, Math.round(i.naturalWidth * s), Math.round(i.naturalHeight * s))
+        paint(pixels, fitted(i, Math.round(i.naturalWidth * s)), Math.round(i.naturalWidth * s), Math.round(i.naturalHeight * s))
         k.pixels = pixels
         for (const c of k.waiting) paint(c, pixels, pixels.width, pixels.height)
         k.waiting.clear()

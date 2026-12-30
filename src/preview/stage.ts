@@ -9,7 +9,7 @@ import { Timing } from '../model/tempo'
 import { ofKind, Score, TICKS_PER_BEAT } from '../model/types'
 import { writeLevel } from '../model/write'
 import { settings } from '../store/settings'
-import { image, sprite } from '../timeline/sprites'
+import { fitted, image, sprite } from '../timeline/sprites'
 
 interface Segment {
     time: number
@@ -422,7 +422,7 @@ const layout = (w: number, h: number) => {
     return { sh, sw, left: (w - sw) / 2, top, px: sh / 720, cx, cy, R, point }
 }
 const put = (ctx: CanvasRenderingContext2D, img: HTMLImageElement | undefined, x: number, y: number, half: number) => {
-    if (img) ctx.drawImage(img, x - half, y - half, half * 2, half * 2)
+    if (img && half > 0.5) ctx.drawImage(fitted(img, half * 2), x - half, y - half, half * 2, half * 2)
 }
 const stageArt = (n: string) => image(`textures/stageskins/${settings.pvStage}/${n}.png`)
 
