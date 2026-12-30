@@ -21,8 +21,8 @@ type Drag =
     | { kind: 'hold'; from: Spot; mods: Mod[] }
     | { kind: 'paste'; from: Spot }
     | { kind: 'cursor' }
-    /** The scroll bar. `grab` is where on the handle it is held, `end` keeps its scale while it moves. */
-    | { kind: 'scroll'; grab: number; end: number }
+    /** A gutter, which works as a scroll bar. `end` keeps its scale while it moves. */
+    | { kind: 'scroll'; from: number; end: number }
     | { kind: 'done' }
 
 export interface Hooks {
@@ -70,7 +70,6 @@ export class TimelineInput {
         c.addEventListener('pointercancel', (e) => this.up(e, true))
         c.addEventListener('pointerleave', () => {
             view.hover = undefined
-            view.barLit = false
             view.invalidate()
         })
         c.addEventListener('wheel', (e) => this.wheel(e), { passive: false })
@@ -144,26 +143,21 @@ export class TimelineInput {
 
     private begin(p: Finger) {
         const { editor, view } = this
-        const zone = view.zone(p.x, this.touch)
-        if (zone === 'bar') {
-            const { y, size, end } = view.scrollBar()
-            const on = p.y >= y && p.y <= y + size
-            this.drag = { kind: 'scroll', grab: on ? p.y - y : size / 2, end }
-            view.barLit = true
-            return this.update(p)
+        const marker = p.x < view.left + (this.touch ? 16 : 4) && Math.abs(p.y - view.handleY) < (this.touch ? 18 : 10)
+        if (marker) {
+            this.drag = { kind: 'cursor' }
+            return
+        }
+        if (view.inGutter(p.x, this.touch)) {
+            this.drag = { kind: 'scroll', from: view.scroll, end: view.end }
+            view.scrolling = true
+            return view.invalidate()
         }
         if (editor.selectHeld) editor.selectUsed = true
         if (editor.pasting) {
             const s = this.spot(p)
             this.drag = { kind: 'paste', from: s }
             return this.previewPaste(p)
-        }
-        const near = p.x < view.left + (this.touch ? 16 : 4) && Math.abs(p.y - view.handleY) < (this.touch ? 18 : 10)
-        if (near || zone === 'gutter') {
-            // The gutter works like a ruler: press anywhere on it to bring the cursor there
-            this.drag = { kind: 'cursor' }
-            if (!near) this.seekTo(p)
-            return
         }
         const hit = view.hit(p.x, p.y, this.touch)
         this.drag = { kind: 'pending', hit }
@@ -186,11 +180,10 @@ export class TimelineInput {
         const p = this.point(e)
         if (e.pointerType === 'mouse' && !this.fingers.size) {
             this.last = p
-            const zone = this.view.zone(p.x, false)
-            this.view.barLit = zone === 'bar'
-            this.view.hover = zone === 'lanes' ? this.spot(p) : undefined
-            const hit = zone === 'lanes' && this.view.hit(p.x, p.y, false)
-            this.view.canvas.style.cursor = hit ? 'pointer' : zone !== 'lanes' || this.editor.activeTool === 'select' ? 'default' : 'crosshair'
+            const gutter = this.view.inGutter(p.x, false)
+            this.view.hover = gutter ? undefined : this.spot(p)
+            const hit = !gutter && this.view.hit(p.x, p.y, false)
+            this.view.canvas.style.cursor = gutter ? 'ns-resize' : hit ? 'pointer' : this.editor.activeTool === 'select' ? 'default' : 'crosshair'
             if (this.editor.pasting) this.previewPaste(p)
             this.stepped.clear()
             return this.view.invalidate()
@@ -244,7 +237,7 @@ export class TimelineInput {
                 this.previewPaste(p)
                 break
             case 'scroll':
-                view.scrollTo(view.scrollBar(drag.end).at(p.y - drag.grab))
+                view.scrollTo(view.dragScroll(drag.from, this.start.y, p.y, drag.end))
                 break
             case 'cursor':
                 this.hooks.seek(editor.timing.snap(Math.max(0, view.tickAt(p.y)), settings.division))
@@ -268,7 +261,7 @@ export class TimelineInput {
         const { drag, view } = this
         if (cancelled || !drag) return this.cancel()
         this.drag = undefined
-        view.moving = view.barLit = false
+        view.moving = view.scrolling = false
         this.finish(drag, e)
         this.view.box = undefined
         if (!this.editor.pasting) this.view.ghost = undefined
@@ -361,7 +354,7 @@ export class TimelineInput {
     /** Drops the current gesture and undoes what it was showing. */
     cancel() {
         if (this.drag?.kind === 'move') this.editor.show(this.drag.base)
-        this.view.moving = this.view.barLit = false
+        this.view.moving = this.view.scrolling = false
         this.drag = undefined
         this.primary = undefined
         this.view.box = undefined

@@ -50,8 +50,8 @@ export class TimelineView {
     playing = false
     /** The selection is being dragged. */
     moving = false
-    /** The scroll bar is held or under the mouse. */
-    barLit = false
+    /** A gutter is being dragged. */
+    scrolling = false
 
     private rows: Obj[] = []
     private score?: Score
@@ -80,15 +80,11 @@ export class TimelineView {
     get gutter() {
         return Math.round(Math.min(30, Math.max(14, this.width * 0.03)))
     }
-    /** Width of the scroll bar at the right edge. */
-    get bar() {
-        return this.width < 600 ? 10 : 14
-    }
     get left() {
         return this.gutter
     }
     get right() {
-        return this.width - this.gutter - this.bar
+        return this.width - this.gutter
     }
     get center() {
         return (this.left + this.right) / 2
@@ -110,28 +106,25 @@ export class TimelineView {
         return (this.height - START_MARGIN - this.anchorY) / this.pxPerTick
     }
     /** Where the chart or the song ends, whichever is later, with room to go on charting. */
-    private get end() {
+    get end() {
         this.index()
         const { timing, score } = this.editor
         const song = this.peaks ? timing.toTick(this.peaks.data.length / this.peaks.perSec + score.musicOffset / 1000) : 0
         return Math.max(song, this.rows[this.rows.length - 1]?.tick ?? 0) + Math.max(3840, (this.height / this.pxPerTick) * 0.75)
     }
-    /** The scroll bar's handle, and how far it stands for. */
-    scrollBar(end = Math.max(this.end, this.scroll)) {
-        const from = this.lowest
-        const range = Math.max(1, end - from)
-        const track = this.height - 6
-        const size = Math.max(32, (track * (this.height / this.pxPerTick)) / (range + this.height / this.pxPerTick))
-        const y = 3 + (track - size) * (1 - (this.scroll - from) / range)
-        /** The scroll position that puts the top of the handle at a height. */
-        const at = (top: number) => from + range * (1 - Math.min(1, Math.max(0, (top - 3) / (track - size))))
-        return { y, size, end, at }
+    /** Whether a point is on the gutters, which scroll like a scroll bar. They are thin, so a finger may land a little beside them. */
+    inGutter(x: number, touch: boolean) {
+        const more = touch ? 4 : 0
+        return x < this.left + more || x > this.right - more
     }
-    /** What part of the view a point is in. */
-    zone(x: number, touch: boolean): 'bar' | 'gutter' | 'lanes' {
-        // The bar is thin, so a finger may land a little beside it
-        if (x > this.width - this.bar - (touch ? 6 : 1)) return 'bar'
-        return x < this.left || x > this.right ? 'gutter' : 'lanes'
+    /**
+     * Where the view goes when a gutter is dragged from one height to another. The
+     * top is the end of the chart and the bottom its start, wherever the drag began.
+     */
+    dragScroll(from: number, y0: number, y: number, end: number) {
+        const room = Math.max(60, y < y0 ? y0 - 4 : this.height - 4 - y0)
+        const part = Math.min(1, Math.abs(y - y0) / room)
+        return from + ((y < y0 ? Math.max(end, from) : this.lowest) - from) * part
     }
     get pxPerTick() {
         return (PX_PER_BEAT * settings.zoom) / 480
@@ -297,7 +290,7 @@ export class TimelineView {
         this.drawCursor()
         this.drawBounds()
         if (this.box) this.drawBox(this.box)
-        this.drawScrollBar()
+        this.drawScrollMark()
     }
 
     private drawBackground() {
@@ -681,14 +674,20 @@ export class TimelineView {
         ctx.fill()
         ctx.globalAlpha = 1
     }
-    private drawScrollBar() {
-        const { ctx, width, height, bar } = this
-        const { y, size } = this.scrollBar()
-        ctx.fillStyle = '#11132a'
-        ctx.fillRect(width - bar, 0, bar, height)
-        ctx.fillStyle = this.barLit ? '#8f9be0' : '#4b5490'
-        round(ctx, width - bar + 2, y, bar - 4, size, (bar - 4) / 2)
-        ctx.fill()
+    /** While a gutter is held, marks in both show which part of the chart is in view. */
+    private drawScrollMark() {
+        if (!this.scrolling) return
+        const { ctx, width, height, gutter } = this
+        const shown = height / this.pxPerTick
+        const from = this.lowest
+        const range = Math.max(1, this.end - from)
+        const size = Math.max(28, (height * shown) / (range + shown))
+        const y = (height - size) * (1 - Math.min(1, (this.scroll - from) / range))
+        ctx.fillStyle = '#4a94ff'
+        for (const x of [2, width - gutter + 2]) {
+            round(ctx, x, y + 2, gutter - 4, size - 4, 4)
+            ctx.fill()
+        }
     }
 
     /** Arrows at the edges for what is dragged or pasted out of sight, as in MMW4A's drawDragBoundIndicators. */
