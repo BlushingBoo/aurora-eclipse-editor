@@ -314,6 +314,7 @@ export class App {
             rows: () => tools.map((row) => row.map((x) => ({ id: x, label: this.toolName(x), ...art(x) }))),
             side: 'right',
             choose: (id) => this.editor.setTool(id as Tool),
+            twice: () => this.editor.setTool('select'),
         })
         const actions = new Fan({
             label: () => t('web_actions'),
