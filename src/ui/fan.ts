@@ -1,3 +1,4 @@
+import { glyph, GlyphName } from './glyphs'
 import { h } from './dom'
 
 export interface Choice {
@@ -5,6 +6,8 @@ export interface Choice {
     label: string
     /** Picture inside the orb. */
     img?: string
+    /** Or a drawn one. */
+    glyph?: GlyphName
     /** Text inside the orb when there is no picture. */
     text?: string
     color?: string
@@ -223,7 +226,7 @@ export class Fan {
             const el = h(
                 'button',
                 { type: 'button', className: 'orb', disabled: !!choice.disabled, style: `left:${x}px;top:${y}px;${choice.color ? `--orb:${choice.color}` : ''}` },
-                h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false, decoding: 'sync' }) : (choice.text ?? '')),
+                h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false, decoding: 'sync' }) : choice.glyph ? glyph(choice.glyph) : (choice.text ?? '')),
                 h('span', { className: 'cap' }, choice.label),
             )
             this.layer!.append(el)
@@ -298,8 +301,9 @@ export class Fan {
             const gaps = Math.max(...rows.map((r) => r.length)) - 1
             const end = () => Math.min(most, (Math.acos(Math.max(-1, Math.min(1, (ORB / 2 + 10 - edge) / last()))) * 180) / Math.PI)
             const sweep = () => (GAP * gaps * 180) / Math.PI / radius
-            while (sweep() > end() - a0 && radius < 200) radius += 2
-            const from = Math.min(end(), Math.max(a0 + sweep(), aim + sweep() / 2))
+            // Leaning to the side only works with a short arc
+            while (sweep() > (low && this.o.lean ? Math.min(100, end() - a0) : end() - a0) && radius < 200) radius += 2
+            const from = Math.min(end(), Math.max(a0 + sweep(), low && this.o.lean ? 180 : aim + sweep() / 2))
             const step = sweep() / gaps
             rows.forEach((row, k) =>
                 placed.push(

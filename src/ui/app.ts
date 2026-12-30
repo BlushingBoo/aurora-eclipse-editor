@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/engine'
 import { Editor, Tool, Topic } from '../editor/editor'
-import { Mod, SELECT_MODS, STEPPING_MODS } from '../editor/mods'
+import { AMOUNTS, Mod, SELECT_MODS, STEP_MODS, STEPPING_MODS } from '../editor/mods'
+import { glyph, GlyphName } from './glyphs'
 import { t } from '../i18n'
 import { writeLevel } from '../model/write'
 import { gzip } from '../model/entities'
@@ -35,7 +36,7 @@ const FAMILIES: Mod[][] = [
     ['skip', 'hidden'],
     ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
-    ['big+', 'big-', 'small+', 'small-'],
+    ['big+', 'big-', 'small+', 'small-', ...STEP_MODS],
     ['mark', 'unmark'],
     ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'],
 ]
@@ -50,7 +51,7 @@ interface Action {
     label: string
     keys?: string
     icon?: IconName
-    text?: string
+    glyph?: GlyphName
     enabled?: boolean
     run: () => void
 }
@@ -212,7 +213,7 @@ export class App {
                 face: () => {
                     const on = mods.filter((m) => this.editor.mods.has(m))
                     const choice = on.length === 1 && rows().flat().find((x) => x.id === on[0])
-                    return choice ? (choice.img ? img(choice.img) : label(choice.text ?? choice.label)) : face()
+                    return choice ? (choice.img ? img(choice.img) : choice.glyph ? glyph(choice.glyph) : label(choice.text ?? choice.label)) : face()
                 },
                 rows,
                 side: 'left',
@@ -247,7 +248,7 @@ export class App {
             [
                 c('sim', t('web_simline'), { img: tl('simline_disabled') }), c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
                 c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('mark', t('web_mark'), { img: tl('timeline_question_comment') }),
-                c('unmark', t('web_unmark'), { text: '×' }),
+                c('unmark', t('web_unmark'), { glyph: 'unmark' }),
             ],
         ], ['skip', 'hidden', 'sim', 'type', 'ease', 'mark', 'unmark', 'sub'], { lean: true })
         const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
@@ -280,9 +281,9 @@ export class App {
                 openSfxDefaults(this)
             },
         })
-        add('web_selection', () => document.createTextNode('▣'), () => [
-            [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { text: '↺' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
-            [c('sel-group', t('web_hold_group'), { text: '[ ]' }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '[±]' })],
+        add('web_selection', () => glyph('sel-box'), () => [
+            [c('sel-toggle', t('web_toggle'), { glyph: 'sel-toggle' }), c('sel-box', t('web_box'), { glyph: 'sel-box' }), c('reset', t('web_reset'), { glyph: 'reset' }), c('delete', t('delete'), { glyph: 'delete', color: '#ff6b6b' })],
+            [c('sel-group', t('web_hold_group'), { glyph: 'sel-group' }), c('sel-group-toggle', t('web_hold_group_toggle'), { glyph: 'sel-group-toggle' })],
         ], ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'], {
             hold: (on) => {
                 if (on && !this.editor.selectHeld) this.editor.selectUsed = false
@@ -291,8 +292,10 @@ export class App {
             used: () => this.editor.selectUsed,
         })
         add('web_values', () => img(skin('speed_change_positive')), () => [
-            [c('small-', '−0.1', { text: '−' }), c('small+', '+0.1', { text: '+' }), c('big-', '−1', { text: '−−' }), c('big+', '+1', { text: '++' })],
-        ], ['big+', 'big-', 'small+', 'small-'])
+            // Every step has its plus right behind its minus, the finest ones first
+            AMOUNTS.map((a) => c(`by-${a}`, `−${a}`, { text: '−' + String(a).replace('0.', '.') })),
+            AMOUNTS.map((a) => c(`by+${a}`, `+${a}`, { text: '+' + String(a).replace('0.', '.') })),
+        ], STEP_MODS, { aligned: true, lean: true })
         return left
     }
 
@@ -307,12 +310,12 @@ export class App {
     private buildRight() {
         const right = h('div', { className: 'dock right' })
         const tools: Tool[][] = [['select', 'tap', 'hold', 'tick'], ['speed', 'skip', 'nhider', 'chider'], ['sig', 'bpm', 'wp']]
-        const art = (x: Tool) => (this.toolArt[x]() ? { img: this.toolArt[x]() } : { text: '⚑', color: '#e8c95a' })
+        const art = (x: Tool): Partial<Choice> => (this.toolArt[x]() ? { img: this.toolArt[x]() } : { glyph: 'wp', color: '#e8c95a' })
         this.toolFan = new Fan({
             label: () => this.toolName(this.editor.tool),
             face: () => {
                 const a = art(this.editor.tool)
-                return a.img ? h('img', { src: a.img, alt: '', draggable: false, decoding: 'sync' }) : document.createTextNode(a.text!)
+                return a.img ? h('img', { src: a.img, alt: '', draggable: false, decoding: 'sync' }) : glyph(a.glyph!)
             },
             rows: () => tools.map((row) => row.map((x) => ({ id: x, label: this.toolName(x), ...art(x) }))),
             side: 'right',
@@ -324,7 +327,7 @@ export class App {
             face: () => icon('bolt'),
             rows: () => {
                 const all = this.actions()
-                const pick = (...ids: string[]) => ids.map((id) => all.find((a) => a.id === id)!).map((a) => ({ id: a.id, label: a.label, text: a.text ?? '', disabled: a.enabled === false }))
+                const pick = (...ids: string[]) => ids.map((id) => all.find((a) => a.id === id)!).map((a) => ({ id: a.id, label: a.label, glyph: a.glyph, disabled: a.enabled === false }))
                 // Fans on the right run from right to left
                 return [
                     pick('cut', 'copy', 'paste', 'duplicate').reverse(),
@@ -342,12 +345,12 @@ export class App {
                 const all = this.actions()
                 const act = (id: string): Choice => {
                     const a = all.find((x) => x.id === id)!
-                    return { id, label: a.label, text: a.text, disabled: a.enabled === false }
+                    return { id, label: a.label, glyph: a.glyph, disabled: a.enabled === false }
                 }
                 // Fans on the right run from right to left
                 return [
-                    [{ id: 'next', label: t('web_next_layer'), text: '↓' }, { id: 'all', label: t('show_all_layers'), text: this.editor.showAll ? '✓' : '∀' }, act('group'), act('layer')],
-                    [{ id: 'prev', label: t('web_prev_layer'), text: '↑' }, { id: 'menu', label: t('web_layer_menu'), text: '≡' }, act('ungroup'), undefined],
+                    [{ id: 'next', label: t('web_next_layer'), glyph: 'next' }, { id: 'all', label: t('show_all_layers'), glyph: this.editor.showAll ? 'all_on' : 'all' }, act('group'), act('layer')],
+                    [{ id: 'prev', label: t('web_prev_layer'), glyph: 'prev' }, { id: 'menu', label: t('web_layer_menu'), glyph: 'menu' }, act('ungroup'), undefined],
                 ]
             },
             aligned: true,
@@ -552,6 +555,7 @@ export class App {
             reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', sim: 'web_simline', type: 'web_subtype', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
         }
         if (names[m]) return t(names[m]!)
+        if (m.startsWith('by')) return m.slice(2).replace('-', '−')
         if (family === 'flick') return t('flick_' + arg)
         if (family === 'win') return t(arg)
         if (family === 'sfx' || family === 'conn') return `${t(family === 'sfx' ? 'web_sfx' : 'web_connector')}: ${arg === '0' ? t('web_default') : arg === '1' ? t('web_mute') : arg}`
@@ -721,25 +725,25 @@ export class App {
         const any = editor.selected.some(isGrouped)
         const keep = (clip: ReturnType<Editor['copy']>) => clip && void library.addClip(clip)
         return [
-            { id: 'undo', label: t('undo'), keys: 'Ctrl+Z', text: '↶', enabled: !!editor.undoLabel, run: () => editor.undo() },
-            { id: 'redo', label: t('redo'), keys: 'Ctrl+Y', text: '↷', enabled: !!editor.redoLabel, run: () => editor.redo() },
-            { id: 'cut', label: t('cut'), keys: 'Ctrl+X', text: '✂', enabled: any, run: () => keep(editor.cut()) },
-            { id: 'copy', label: t('copy'), keys: 'Ctrl+C', text: '⧉', enabled: any, run: () => keep(editor.copy()) },
-            { id: 'paste', label: t('paste'), keys: 'Ctrl+V', text: '▼', enabled: !!editor.clip, run: () => editor.startPaste() },
-            { id: 'flip_paste', label: t('flip_paste'), keys: 'Ctrl+Shift+V', text: '⇄▼', enabled: !!editor.clip, run: () => editor.startPaste(true) },
-            { id: 'duplicate', label: t('duplicate'), keys: 'Ctrl+D', text: '×2', enabled: any, run: () => editor.duplicate() },
-            { id: 'flip_duplicate', label: t('flip_duplicate'), keys: 'Ctrl+Shift+D', text: '⇄2', enabled: any, run: () => editor.duplicate(true) },
-            { id: 'flip', label: t('flip'), keys: 'Ctrl+F', text: '⇄', enabled: any, run: () => editor.flip() },
-            { id: 'mirror', label: t('mirror'), keys: 'Ctrl+Shift+F', text: '◂|▸', enabled: any, run: () => editor.mirror() },
-            { id: 'clamp', label: t('clamp'), keys: 'X', text: '▸◂', enabled: any, run: () => editor.squeeze(-1) },
-            { id: 'spread', label: t('spread'), keys: 'C', text: '◂ ▸', enabled: any, run: () => editor.squeeze(1) },
-            { id: 'align', label: t('align'), keys: 'Ctrl+Shift+A', text: '⟋', enabled: any, run: () => editor.align() },
-            { id: 'quantize', label: t('quantize'), keys: 'Ctrl+Q', text: '#', enabled: any, run: () => editor.quantize() },
-            { id: 'layer', label: t('web_change_layer'), text: '⇅', enabled: any, run: () => this.openPanel('moveLayer') },
-            { id: 'group', label: t('group'), keys: 'Ctrl+G', text: '[ ]', enabled: any, run: () => editor.group() || toast(t('web_group_hint')) },
-            { id: 'ungroup', label: t('ungroup'), keys: 'Ctrl+Shift+G', text: '] [', enabled: editor.selected.some((o) => isGrouped(o) && o.sub), run: () => editor.ungroup() },
-            { id: 'estimate', label: t('web_estimate'), text: '♩=', run: () => this.openPanel('bpm') },
-            { id: 'history', label: t('copy_history'), text: '⧉…', run: () => this.openPanel('history') },
+            { id: 'undo', label: t('undo'), keys: 'Ctrl+Z', glyph: 'undo', enabled: !!editor.undoLabel, run: () => editor.undo() },
+            { id: 'redo', label: t('redo'), keys: 'Ctrl+Y', glyph: 'redo', enabled: !!editor.redoLabel, run: () => editor.redo() },
+            { id: 'cut', label: t('cut'), keys: 'Ctrl+X', glyph: 'cut', enabled: any, run: () => keep(editor.cut()) },
+            { id: 'copy', label: t('copy'), keys: 'Ctrl+C', glyph: 'copy', enabled: any, run: () => keep(editor.copy()) },
+            { id: 'paste', label: t('paste'), keys: 'Ctrl+V', glyph: 'paste', enabled: !!editor.clip, run: () => editor.startPaste() },
+            { id: 'flip_paste', label: t('flip_paste'), keys: 'Ctrl+Shift+V', glyph: 'flip_paste', enabled: !!editor.clip, run: () => editor.startPaste(true) },
+            { id: 'duplicate', label: t('duplicate'), keys: 'Ctrl+D', glyph: 'duplicate', enabled: any, run: () => editor.duplicate() },
+            { id: 'flip_duplicate', label: t('flip_duplicate'), keys: 'Ctrl+Shift+D', glyph: 'flip_duplicate', enabled: any, run: () => editor.duplicate(true) },
+            { id: 'flip', label: t('flip'), keys: 'Ctrl+F', glyph: 'flip', enabled: any, run: () => editor.flip() },
+            { id: 'mirror', label: t('mirror'), keys: 'Ctrl+Shift+F', glyph: 'mirror', enabled: any, run: () => editor.mirror() },
+            { id: 'clamp', label: t('clamp'), keys: 'X', glyph: 'clamp', enabled: any, run: () => editor.squeeze(-1) },
+            { id: 'spread', label: t('spread'), keys: 'C', glyph: 'spread', enabled: any, run: () => editor.squeeze(1) },
+            { id: 'align', label: t('align'), keys: 'Ctrl+Shift+A', glyph: 'align', enabled: any, run: () => editor.align() },
+            { id: 'quantize', label: t('quantize'), keys: 'Ctrl+Q', glyph: 'quantize', enabled: any, run: () => editor.quantize() },
+            { id: 'layer', label: t('web_change_layer'), glyph: 'layer', enabled: any, run: () => this.openPanel('moveLayer') },
+            { id: 'group', label: t('group'), keys: 'Ctrl+G', glyph: 'group', enabled: any, run: () => editor.group() || toast(t('web_group_hint')) },
+            { id: 'ungroup', label: t('ungroup'), keys: 'Ctrl+Shift+G', glyph: 'ungroup', enabled: editor.selected.some((o) => isGrouped(o) && o.sub), run: () => editor.ungroup() },
+            { id: 'estimate', label: t('web_estimate'), glyph: 'estimate', run: () => this.openPanel('bpm') },
+            { id: 'history', label: t('copy_history'), glyph: 'history', run: () => this.openPanel('history') },
             { id: 'delete', label: t('delete'), keys: 'Del', enabled: editor.sel.size > 0, run: () => editor.remove() },
         ]
     }

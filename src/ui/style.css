@@ -75,6 +75,13 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .orb { position: absolute; width: 50px; height: 50px; margin: -25px 0 0 -25px; display: block; animation: orb 0.11s ease-out both; }
 .orb .ball { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--panel); border: 2px solid var(--orb, #dfe6ff); box-shadow: 0 0 12px #0009, inset 0 0 0 4px var(--panel), inset 0 0 0 5px color-mix(in srgb, var(--orb, #dfe6ff) 45%, transparent); transition: transform 0.08s; }
 .orb .ball img { width: 34px; height: 34px; object-fit: contain; pointer-events: none; }
+.orb .ball .glyph { width: 32px; height: 32px; }
+.fan-btn .face .glyph { width: 26px; height: 26px; }
+.glyph { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.glyph .b { fill: #3f8cff; } .glyph .g { fill: #f0b429; } .glyph .r { fill: #ff6b6b; } .glyph .w { fill: #fff; stroke: #11132a; stroke-width: 1.4; }
+.glyph .bl { stroke: #6cb0ff; } .glyph .gl { stroke: #ffc94d; } .glyph .rl { stroke: #ff7d7d; } .glyph .d { stroke: #2a2400; }
+.glyph .dash { stroke-dasharray: 4 4.2; }
+.orb.on .glyph :is(.bl, .gl, .rl), .fan-btn.armed .glyph :is(.bl, .gl, .rl) { stroke: currentColor; }
 .orb .cap { position: absolute; left: 50%; top: 45px; transform: translateX(-50%); font-size: 10.5px; font-weight: 600; line-height: 1.1; white-space: nowrap; max-width: 78px; overflow: hidden; text-overflow: ellipsis; background: #11132ae6; border-radius: 4px; padding: 1px 4px; }
 .orb.on { z-index: 1; }
 .orb.on .ball { transform: scale(1.22); background: var(--pick); border-color: #fff; color: #2a2400; box-shadow: 0 0 20px #ffe14d88; }

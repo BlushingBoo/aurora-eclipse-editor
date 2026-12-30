@@ -2,6 +2,11 @@ import { Flick, Note, Obj, Sfx, Shorten, simlineDefault } from '../model/types'
 import { settings } from '../store/settings'
 import { Draft } from './draft'
 
+/** What the buttons add or take away. Unlike the keys, which follow MMW4A, 0.01 is 1% of opacity. */
+export const AMOUNTS = [0.01, 0.05, 0.1, 1] as const
+type Amount = (typeof AMOUNTS)[number]
+export const STEP_MODS = AMOUNTS.flatMap((a): Mod[] => [`by-${a}`, `by+${a}`])
+
 /** Everything a held desktop key or a touch manifold can do to an object. */
 export type Mod =
     | 'flick-up' | 'flick-left' | 'flick-down' | 'flick-right'
@@ -12,6 +17,7 @@ export type Mod =
     | 'ease' | 'sub'
     /** Z in halves, for buttons: the simline of notes, and what kind of speed, skip or hider a modifier is. */
     | 'sim' | 'type'
+    | `by+${Amount}` | `by-${Amount}`
     | 'big+' | 'big-' | 'small+' | 'small-'
     | 'mark' | 'unmark' | 'reset'
     | 'sel-toggle' | 'sel-box' | 'sel-group' | 'sel-group-toggle' | 'delete'
@@ -20,7 +26,7 @@ export const SELECT_MODS: ReadonlySet<Mod> = new Set<Mod>(['sel-toggle', 'sel-bo
 /** Everything on the selection button. These only act on what is already there, so a miss must not place anything. */
 export const PICK_MODS: ReadonlySet<Mod> = new Set<Mod>([...SELECT_MODS, 'delete', 'reset'])
 /** Repeating these changes the value again, so they must fire once per press. */
-export const STEPPING_MODS: ReadonlySet<Mod> = new Set<Mod>(['big+', 'big-', 'small+', 'small-', 'mark'])
+export const STEPPING_MODS: ReadonlySet<Mod> = new Set<Mod>(['big+', 'big-', 'small+', 'small-', 'mark', ...STEP_MODS])
 
 const round3 = (v: number) => {
     const r = Math.round(v * 1000) / 1000
@@ -37,7 +43,8 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
     if (mod === 'mark') return void d.patch<Obj>(o, { marker: (o.marker % 3) + 1 })
     if (mod === 'unmark') return void d.patch<Obj>(o, { marker: 0, comment: '' })
 
-    const step = STEP[mod]
+    const exact = mod.startsWith('by') ? +mod.slice(2) : 0
+    const step = exact || STEP[mod]
     if (o.kind === 'speed') {
         if (mod === 'ease') d.patch(o, { ease: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { add: true })
@@ -56,7 +63,7 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
         if (mod === 'ease') d.patch(o, { ease: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { mult: true })
         else if (mod === 'reset') d.patch(o, { ease: false, mult: false })
-        else if (step) d.patch(o, { opacity: Math.min(100, Math.max(o.sub && !o.mult ? -100 : 0, o.opacity + Math.round(step * 10))) })
+        else if (step) d.patch(o, { opacity: Math.min(100, Math.max(o.sub && !o.mult ? -100 : 0, o.opacity + Math.round(step * (exact ? 100 : 10)))) })
         return
     }
 
