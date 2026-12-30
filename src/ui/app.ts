@@ -323,8 +323,8 @@ export class App {
                 const pick = (...ids: string[]) => ids.map((id) => all.find((a) => a.id === id)!).map((a) => ({ id: a.id, label: a.label, text: a.text ?? '', disabled: a.enabled === false }))
                 return [
                     pick('undo', 'redo', 'copy', 'paste'),
-                    pick('cut', 'duplicate', 'flip', 'mirror', 'group', 'ungroup'),
-                    pick('flip_paste', 'flip_duplicate', 'clamp', 'spread', 'align', 'quantize', 'layer', 'estimate'),
+                    pick('cut', 'duplicate', 'flip', 'mirror'),
+                    pick('flip_paste', 'flip_duplicate', 'clamp', 'spread', 'align', 'quantize', 'estimate'),
                 ]
             },
             side: 'right',
@@ -333,14 +333,23 @@ export class App {
         const layers = new Fan({
             label: () => t('layers'),
             face: () => icon('layers'),
-            rows: () => [[
-                { id: 'prev', label: t('web_prev_layer'), text: '↓' },
-                { id: 'next', label: t('web_next_layer'), text: '↑' },
-                { id: 'all', label: t('show_all_layers'), text: this.editor.showAll ? '✓' : '∀' },
-                { id: 'menu', label: t('web_layer_menu'), text: '≡' },
-            ]],
+            rows: () => {
+                const all = this.actions()
+                const act = (id: string): Choice => {
+                    const a = all.find((x) => x.id === id)!
+                    return { id, label: a.label, text: a.text, disabled: a.enabled === false }
+                }
+                // Fans on the right run from right to left
+                return [
+                    [{ id: 'next', label: t('web_next_layer'), text: '↓' }, { id: 'all', label: t('show_all_layers'), text: this.editor.showAll ? '✓' : '∀' }, act('group'), act('layer')],
+                    [{ id: 'prev', label: t('web_prev_layer'), text: '↑' }, { id: 'menu', label: t('web_layer_menu'), text: '≡' }, act('ungroup'), undefined],
+                ]
+            },
+            aligned: true,
             side: 'right',
             choose: (id) => {
+                const action = this.actions().find((a) => a.id === id)
+                if (action) return action.run()
                 if (id === 'menu') this.openPanel('layers')
                 else if (id === 'all') this.editor.toggleShowAll()
                 else this.editor.setLayer(this.editor.layer + (id === 'next' ? 1 : -1))
@@ -721,7 +730,7 @@ export class App {
             { id: 'spread', label: t('spread'), keys: 'C', text: '◂ ▸', enabled: any, run: () => editor.squeeze(1) },
             { id: 'align', label: t('align'), keys: 'Ctrl+Shift+A', text: '⟋', enabled: any, run: () => editor.align() },
             { id: 'quantize', label: t('quantize'), keys: 'Ctrl+Q', text: '#', enabled: any, run: () => editor.quantize() },
-            { id: 'layer', label: t('layer') + '…', text: '⇅', enabled: any, run: () => this.openPanel('moveLayer') },
+            { id: 'layer', label: t('web_change_layer'), text: '⇅', enabled: any, run: () => this.openPanel('moveLayer') },
             { id: 'group', label: t('group'), keys: 'Ctrl+G', text: '[ ]', enabled: any, run: () => editor.group() || toast(t('web_group_hint')) },
             { id: 'ungroup', label: t('ungroup'), keys: 'Ctrl+Shift+G', text: '] [', enabled: editor.selected.some((o) => isGrouped(o) && o.sub), run: () => editor.ungroup() },
             { id: 'estimate', label: t('web_estimate'), text: '♩=', run: () => this.openPanel('bpm') },

@@ -17,6 +17,7 @@ export const WEB: Record<string, Row> = {
     web_selection: ['Selection', 'Selección', '選択範囲', '선택 영역', 'Выделение', 'Seçim', 'Vùng chọn'],
     web_toggle: ['Add / remove', 'Añadir / quitar', '追加・解除', '추가/제외', 'Добавить / убрать', 'Ekle / çıkar', 'Thêm / bớt'],
     web_box: ['Box', 'Recuadro', '範囲選択', '영역', 'Рамка', 'Kutu', 'Khung chọn'],
+    web_change_layer: ['Change layer', 'Cambiar capa', 'レイヤー変更', '레이어 변경', 'Сменить слой', 'Katmanı değiştir', 'Đổi lớp'],
     web_hold_group: ['Hold / group', 'Hold / grupo', 'ホールド・グループ', '홀드/그룹', 'Холд / группа', 'Hold / grup', 'Hold / nhóm'],
     web_hold_group_toggle: ['± Hold / group', '± Hold / grupo', '± ホールド・グループ', '± 홀드/그룹', '± Холд / группа', '± Hold / grup', '± Hold / nhóm'],
     web_reset: ['Reset', 'Restablecer', 'リセット', '초기화', 'Сброс', 'Sıfırla', 'Đặt lại'],

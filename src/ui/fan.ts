@@ -13,7 +13,10 @@ export interface Choice {
 export interface FanOptions {
     label: () => string
     face: () => Node
-    rows: () => Choice[][]
+    /** From the button outwards. `undefined` leaves a gap. */
+    rows: () => (Choice | undefined)[][]
+    /** Every choice sits right behind the one before it in the inner row. */
+    aligned?: boolean
     /** Four choices around the finger, picked by direction: up, left, down, right. */
     cross?: boolean
     /** The finger slides over a choice, or off all of them. */
@@ -93,7 +96,7 @@ export class Fan {
         })
     }
     preload() {
-        for (const c of this.o.rows().flat()) if (c.img) keep(c.img)
+        for (const c of this.o.rows().flat()) if (c?.img) keep(c.img)
     }
     refresh() {
         this.el.replaceChildren(h('span', { className: 'face' }, this.o.face()), h('span', { className: 'cap' }, this.o.label()))
@@ -212,7 +215,8 @@ export class Fan {
         const rows = this.o.rows()
         this.layer = h('div', { className: 'fan-layer' })
         const spots = this.o.cross ? this.crossSpots() : this.arcSpots(rows)
-        this.orbs = rows.flat().map((choice, i) => {
+        this.orbs = rows.flat().flatMap((choice, i) => {
+            if (!choice) return []
             const [x, y] = spots[i]
             const el = h(
                 'button',
@@ -221,7 +225,7 @@ export class Fan {
                 h('span', { className: 'cap' }, choice.label),
             )
             this.layer!.append(el)
-            return { choice, x, y, el }
+            return [{ choice, x, y, el }]
         })
         document.body.append(this.layer)
     }
@@ -253,7 +257,7 @@ export class Fan {
         return [[x, y - CROSS], [x - CROSS, y], [x, y + CROSS], [x + CROSS, y]]
     }
     /** On a phone held sideways full arcs do not fit, so the choices bow out in short columns. */
-    private columnSpots(rows: Choice[][]): [number, number][] {
+    private columnSpots(rows: unknown[][]): [number, number][] {
         const r = this.el.getBoundingClientRect()
         const sign = this.o.side === 'left' ? 1 : -1
         const step = 66
@@ -268,7 +272,7 @@ export class Fan {
         })
     }
     /** Arcs around the button that open towards the middle of the screen. */
-    private arcSpots(rows: Choice[][]): [number, number][] {
+    private arcSpots(rows: unknown[][]): [number, number][] {
         const c = this.center()
         if (innerHeight < 480 && rows.flat().length > 5) return this.columnSpots(rows)
         const low = c.y > innerHeight * 0.62
@@ -281,7 +285,24 @@ export class Fan {
         const out: [number, number][] = []
         const placed: [number, number][][] = []
         let radius = FIRST
-        for (const row of rows) {
+        if (this.o.aligned) {
+            // The outermost row must fit as well
+            const last = () => radius + (GAP + 6) * (rows.length - 1)
+            const gaps = Math.max(...rows.map((r) => r.length)) - 1
+            const end = () => Math.min(most, (Math.acos(Math.max(-1, Math.min(1, (ORB / 2 + 10 - edge) / last()))) * 180) / Math.PI)
+            const sweep = () => (GAP * gaps * 180) / Math.PI / radius
+            while (sweep() > end() - a0 && radius < 200) radius += 2
+            const from = Math.min(end(), Math.max(a0 + sweep(), aim + sweep() / 2))
+            const step = sweep() / gaps
+            rows.forEach((row, k) =>
+                placed.push(
+                    row.map((_, i) => {
+                        const [a, r] = [((from - step * i) * Math.PI) / 180, radius + (GAP + 6) * k]
+                        return [c.x + Math.cos(a) * r * sign, c.y - Math.sin(a) * r]
+                    }),
+                ),
+            )
+        } else for (const row of rows) {
             // Choices sit side by side; only a long row uses the whole sweep
             const gaps = row.length - 1
             // The sweep ends where the screen does, so no two choices get pushed together there
