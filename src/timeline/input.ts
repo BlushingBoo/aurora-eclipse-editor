@@ -64,7 +64,17 @@ export class TimelineInput {
     private mapped = false
     private gutterTap = { time: -Infinity, y: 0, cursor: 0 }
     /** On the map. `shift` evens out the jump of their middle when one comes or goes. */
-    private racing?: { y0: number; y: number; shift: number; from: number; end: number; moved?: boolean; second?: boolean }
+    private racing?: {
+        y0: number
+        y: number
+        shift: number
+        speed: number
+        end: number
+        moved?: boolean
+        second?: boolean
+        /** Grabbed by its bar, so the view is always at the finger. */
+        direct?: boolean
+    }
     private velocity = 0
     private lastTap = { time: 0, id: -1 }
     private frame = 0
@@ -124,7 +134,14 @@ export class TimelineInput {
         ;(document.activeElement as HTMLElement | null)?.blur?.()
 
         if (this.racing) return this.steadyRace()
-        if (this.mapped) return this.beginRace()
+        if (this.mapped) {
+            this.start = p
+            this.beginRace()
+            // On the bar itself it jumps right there, anywhere else it scrolls from where it is
+            if (!view.onMapBar(p.x)) return
+            this.racing!.direct = this.racing!.moved = true
+            return this.updateRace()
+        }
         if (this.fingers.size >= 3) {
             this.cancel()
             return this.beginRace()
@@ -303,6 +320,11 @@ export class TimelineInput {
             // The second tap only brings the map up. Then one drag uses it, and a mere tap puts it away
             if (this.mapped && second && !moved && !cancelled) return
             // The cursor comes along, or playing would jump back to where the race began
+            const name = moved || second || cancelled ? undefined : this.view.mapName(this.start.x, this.start.y)
+            if (name !== undefined) {
+                this.view.scrollTo(name)
+                this.hooks.seek(name)
+            }
             if (moved) this.hooks.seek(this.editor.timing.snap(this.view.place, settings.division))
             return this.hideMap()
         }
@@ -575,7 +597,9 @@ export class TimelineInput {
     private beginRace() {
         this.pinch = undefined
         const y = this.middle
-        this.racing = { y0: y, y, shift: 0, from: this.view.scroll, end: Math.max(this.view.last, this.view.scroll) }
+        const end = Math.max(this.view.last, this.view.scroll)
+        // Several fingers cannot get their middle to the very edge
+        this.racing = { y0: y, y, shift: 0, speed: this.view.raceSpeed(y, end, this.view.height * 0.15), end }
     }
     private steadyRace() {
         const r = this.racing!
@@ -584,12 +608,13 @@ export class TimelineInput {
     private updateRace() {
         const { view } = this
         const r = this.racing!
-        r.y = this.middle + r.shift
-        if (!r.moved && Math.abs(r.y - r.y0) < SLOP) return
+        const y = this.middle + r.shift
+        if (!r.moved && Math.abs(y - r.y0) < SLOP) return
+        const from = r.moved ? r.y : r.y0
+        r.y = y
         r.moved = true
         this.showMap(r.end)
-        // Several fingers cannot get their middle to the very edge
-        view.scrollTo(view.dragScroll(r.from, r.y0, r.y, r.end, view.height * 0.15))
+        view.race(r.direct ? view.mapTick(y, r.end) - view.scroll : (from - y) * r.speed, r.end)
     }
     zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
         const following = this.view.playing && settings.followCursor && Math.abs(this.view.y(this.editor.cursor) - this.view.anchorY) < 40

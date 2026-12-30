@@ -25,6 +25,8 @@ export interface Ghost {
 const PX_PER_BEAT = 96
 /** Room under the first line, enough for the cursor's marker. */
 const START_MARGIN = 20
+/** Space above and below the map. */
+const MAP_PAD = 16
 /** Colors of MMW4A's connector sprites. */
 const CONNECTOR: Record<Sfx, string> = {
     0: 'rgb(135 255 119 / 0.39)',
@@ -58,6 +60,8 @@ export class TimelineView {
     scrolling = false
     /** Several fingers are racing through the chart, up to this tick. */
     map?: { end: number }
+    /** Where the names on the map were last drawn. */
+    private mapNames: { tick: number; y: number; right: number }[] = []
 
     private rows: Obj[] = []
     private score?: Score
@@ -164,13 +168,41 @@ export class TimelineView {
         return out > -4 && out < (touch ? 40 : 24) && Math.abs(y - this.handleY) < (touch ? 20 : 11)
     }
     /**
-     * Where the view goes when fingers on the map move from one height to another. The
-     * top is the end of the chart and the bottom its start, wherever the drag began.
+     * How many ticks the map scrolls per pixel, for a drag that begins at `y`. One speed for
+     * both directions, or the chart would seem to drag on one side of the finger. Both ends
+     * should be in reach, except from so near an edge that it would get too fast to aim.
      */
-    dragScroll(from: number, y0: number, y: number, end: number, margin: number) {
-        const room = Math.max(60, y < y0 ? y0 - margin : this.height - margin - y0)
-        const part = Math.min(1, Math.abs(y - y0) / room)
-        return from + ((y < y0 ? Math.max(end, from) : this.lowest) - from) * part
+    raceSpeed(y: number, end: number, margin: number) {
+        const { scroll, lowest, height } = this
+        const map = Math.max(1, end - lowest) / height
+        const up = (end - scroll) / Math.max(1, y - margin)
+        const down = (scroll - lowest) / Math.max(1, height - margin - y)
+        return Math.min(map * 3, Math.max(map, up, down))
+    }
+    /** The bar on the map that stands for the whole chart. */
+    private get mapBar() {
+        return { x: 12, width: Math.min(72, Math.max(40, this.width * 0.13)) }
+    }
+    /** Whether a point is on that bar, with some room for a finger. */
+    onMapBar(x: number) {
+        const bar = this.mapBar
+        return x <= bar.x + bar.width + 12
+    }
+    private mapY(tick: number, end: number) {
+        return this.height - MAP_PAD - (Math.min(end, Math.max(0, tick)) / Math.max(1, end)) * (this.height - MAP_PAD * 2)
+    }
+    /** The tick at a height on the map. */
+    mapTick(y: number, end: number) {
+        return Math.min(1, Math.max(0, (this.height - MAP_PAD - y) / (this.height - MAP_PAD * 2))) * end
+    }
+    /** The tick of the waypoint whose name on the map is at a point. */
+    mapName(x: number, y: number) {
+        const near = this.mapNames.filter((n) => x <= n.right && Math.abs(n.y - y) < 16)
+        return near.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0]?.tick
+    }
+    /** Scrolls by so many ticks, but not past the ends of the map. */
+    race(ticks: number, end: number) {
+        this.scrollTo(Math.min(Math.max(end, this.lowest), Math.max(this.lowest, this.scroll + ticks)))
     }
     get pxPerTick() {
         return (PX_PER_BEAT * settings.zoom) / 480
@@ -800,13 +832,13 @@ export class TimelineView {
     private drawMap(end: number) {
         const { ctx, width, height, editor } = this
         const { timing } = editor
-        const pad = 16
-        const y = (tick: number) => height - pad - (Math.min(end, Math.max(0, tick)) / Math.max(1, end)) * (height - pad * 2)
+        const pad = MAP_PAD
+        const y = (tick: number) => this.mapY(tick, end)
         ctx.fillStyle = '#0a0d14d2'
         ctx.fillRect(0, 0, width, height)
 
         // Notes per strip of the chart
-        const [x0, track] = [12, Math.min(72, Math.max(40, width * 0.13))]
+        const { x: x0, width: track } = this.mapBar
         const strip = 4
         const busy = new Array<number>(Math.ceil(height / strip)).fill(0)
         const points: Extract<Obj, { kind: 'wp' }>[] = []
@@ -852,6 +884,7 @@ export class TimelineView {
         ctx.fillText(place, width - 14, height / 2 + 14)
         ctx.textAlign = 'left'
         const spots = spread(points.map((o) => y(o.tick)), row, row / 2 + 1, height - row / 2 - 1, points.indexOf(current as (typeof points)[0]))
+        this.mapNames = []
         points.forEach((o, i) => {
             const lit = o === current
             const from = y(o.tick)
@@ -867,6 +900,7 @@ export class TimelineView {
             if (to === undefined) return
             ctx.font = `${lit ? 700 : 600} ${Math.min(15, row - 3)}px ${FONT}`
             const name = this.fit(o.name || '—', width - x - 90)
+            this.mapNames.push({ tick: o.tick, y: to, right: x + ctx.measureText(name).width + 12 })
             if (lit) {
                 round(ctx, x - 6, to - row / 2 + 1, ctx.measureText(name).width + 14, row - 2, 5)
                 ctx.fill()
