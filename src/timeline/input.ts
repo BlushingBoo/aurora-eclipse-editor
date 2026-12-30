@@ -262,6 +262,9 @@ export class TimelineInput {
             case 'move': {
                 const next = editor.moved(drag.base, editor.sel, drag.anchor, view.tickAt(p.y) - drag.from.tick, view.laneAt(p.x) - drag.from.lane)
                 if (next !== editor.score) editor.show(next)
+                // The row and column of a single object, as when placing one. With several there is no one place to show
+                const o = editor.sel.size === 1 && editor.score.objs.get(drag.anchor)
+                view.ghost = o ? { objs: [], holds: [], tick: o.tick, lane: o.lane } : undefined
                 break
             }
             case 'box':
