@@ -22,6 +22,7 @@ export const WEB: Record<string, Row> = {
     web_hold_group: ['Hold / group', 'Hold / grupo', 'ホールド・グループ', '홀드/그룹', 'Холд / группа', 'Hold / grup', 'Hold / nhóm'],
     web_hold_group_toggle: ['± Hold / group', '± Hold / grupo', '± ホールド・グループ', '± 홀드/그룹', '± Холд / группа', '± Hold / grup', '± Hold / nhóm'],
     web_reset_background: ['Default background', 'Fondo predeterminado', '既定の背景', '기본 배경', 'Стандартный фон', 'Varsayılan arka plan', 'Nền mặc định'],
+    web_old_editor: ['Chart from the old web editor, converted. Saving stores it in the new format.', 'Chart del antiguo editor web, convertido. Al guardar se usa el formato nuevo.', '旧ウェブエディターの譜面を変換しました。保存すると新しい形式になります。', '이전 웹 에디터의 채보를 변환했습니다. 저장하면 새 형식으로 저장됩니다.', 'Карта из старого веб-редактора преобразована. При сохранении будет новый формат.', 'Eski web editörünün chart’ı dönüştürüldü. Kaydedince yeni biçimde saklanır.', 'Đã chuyển đổi chart từ trình chỉnh sửa web cũ. Khi lưu sẽ dùng định dạng mới.'],
     web_reset: ['Reset', 'Restablecer', 'リセット', '초기화', 'Сброс', 'Sıfırla', 'Đặt lại'],
     web_ease: ['Ease / current', 'Suavizado / actual', '補間・現在速度', '보간/현재 속도', 'Плавно / текущая', 'Geçiş / şimdiki', 'Nội suy / hiện tại'],
     web_subtyping: ['Subtyping', 'Subtipos', 'サブタイプ', '하위 유형', 'Подтипы', 'Alt tür', 'Loại phụ'],

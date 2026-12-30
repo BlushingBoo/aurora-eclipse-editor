@@ -1,3 +1,4 @@
+import { fromOldEditor, isOldEditor } from '../model/oldEditor'
 import { readLevel } from '../model/read'
 import { gunzip, gzip } from '../model/entities'
 import { gridStep, Timing } from '../model/tempo'
@@ -70,6 +71,7 @@ export class Editor {
         this.dirty = false
         this.emit('file', 'score', 'select', 'view', 'cursor', 'clip')
     }
+    /** Returns true for a chart of the old web editor, which was translated. */
     async open(file: Blob, name: string) {
         let level
         try {
@@ -78,7 +80,9 @@ export class Editor {
             level = undefined
         }
         if (!Array.isArray(level?.entities)) throw new Error('This file is not a chart')
-        this.load(readLevel(level), name)
+        const old = isOldEditor(level)
+        this.load(readLevel(old ? fromOldEditor(level) : level), name)
+        return old
     }
     save() {
         return gzip(JSON.stringify(writeLevel(this.score, settings.density)))

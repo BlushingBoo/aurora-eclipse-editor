@@ -1030,7 +1030,7 @@ export class App {
     private async loadChart(f: Blob, name: string, song?: SavedFile) {
         await this.shelve()
         try {
-            await this.editor.open(f, name.trim().replace(/(_autosave)?\.gz$|\.json$/i, '') + '.gz')
+            if (await this.editor.open(f, name.trim().replace(/(_autosave)?\.gz$|\.json$/i, '') + '.gz')) toast(t('web_old_editor'))
         } catch (e) {
             toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
             return false
