@@ -105,6 +105,13 @@ export const entry = (props: Partial<HTMLInputElement> & { aria?: Record<string,
     return i
 }
 
+/** A dropdown that takes up only a short text while closed. Its list still shows the full ones. */
+export const compact = (select: HTMLSelectElement, short: () => string) => {
+    const face = h('span', {}, short())
+    select.addEventListener('change', () => (face.textContent = short()))
+    return h('div', { className: 'compact' }, face, select)
+}
+
 export const pickFile = (accept: string) =>
     new Promise<File | undefined>((resolve) => {
         const i = h('input', { type: 'file', accept })

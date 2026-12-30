@@ -12,7 +12,7 @@ import { onSettings, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
-import { IconName, ask, button, entry, h, icon, iconButton, pickFile, toast } from './dom'
+import { IconName, ask, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
@@ -374,15 +374,6 @@ export class App {
             settings.snapMode = snap.value as typeof settings.snapMode
             snap.blur()
         }
-        const measure = entry({ inputMode: 'numeric', placeholder: t('measure'), title: t('goto_measure'), className: 'measure' })
-        measure.onchange = () => {
-            const m = Math.max(0, Math.round(+measure.value))
-            measure.value = ''
-            if (!Number.isFinite(m)) return
-            measure.blur()
-            this.seek(this.editor.timing.measureToTick(m))
-            this.view.scrollTo(this.editor.cursor)
-        }
         this.seekEl = h('div', { className: 'seek' }, h('div', { className: 'track' }, h('div', { className: 'fill' })), h('div', { className: 'knob' }))
         const drag = (e: PointerEvent) => {
             if (settings.pvLock && this.showing === 'preview') return
@@ -404,11 +395,11 @@ export class App {
         return h('div', { className: 'bar' },
             h('div', { className: 'transport' }, this.seekEl, this.playBtn, iconButton('stop', t('stop'), () => this.stop())),
             h('div', { className: 'line' },
-                this.timeEl, division, snap,
+                this.timeEl, compact(division, () => '1/' + settings.division), compact(snap, () => ({ absolute: 'ABS', relative: 'REL', individual: 'IND' })[settings.snapMode]),
                 h('div', { className: 'group' },
                     iconButton('minus', t('zoom') + ' −', () => this.input.zoomTo(settings.zoom / 1.25)), this.zoomEl,
                     iconButton('plus', t('zoom') + ' +', () => this.input.zoomTo(settings.zoom * 1.25))),
-                this.metroBtn, measure))
+                this.metroBtn))
     }
 
     private buildStage() {
