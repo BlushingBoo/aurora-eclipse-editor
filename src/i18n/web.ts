@@ -208,6 +208,8 @@ export const WEB: Record<string, Row> = {
     web_mods_always: ['Until tapped again', 'Hasta volver a tocar', 'もう一度押すまで', '다시 누를 때까지', 'До повторного касания', 'Tekrar dokunana kadar', 'Đến khi chạm lại'],
     web_mods_apply: ['Modifiers change the selection by', 'Los modificadores cambian la selección', 'モディファイアで選択中を変更', '모디파이어로 선택 항목 변경', 'Модификаторы меняют выделенное', 'Değiştiriciler seçimi değiştirir', 'Modifier thay đổi vùng chọn'],
     web_mods_stick: ['Modifiers stay on after', 'Los modificadores quedan activos', 'モディファイアをオンのままにする操作', '모디파이어를 켜 두는 동작', 'Модификаторы остаются включёнными', 'Değiştiriciler açık kalır', 'Modifier được giữ bật'],
+    web_mods_reset: ['Reset modifier settings', 'Restablecer ajustes de modificadores', 'モディファイア設定をリセット', '모디파이어 설정 초기화', 'Сбросить настройки модификаторов', 'Değiştirici ayarlarını sıfırla', 'Đặt lại cài đặt modifier'],
+    web_mods_reset_done: ['Modifier settings are back to default', 'Ajustes de modificadores restablecidos', 'モディファイア設定を既定に戻しました', '모디파이어 설정을 기본값으로 되돌렸습니다', 'Настройки модификаторов сброшены', 'Değiştirici ayarları varsayılana döndü', 'Đã đặt lại cài đặt modifier về mặc định'],
     web_mods_both: ['Swiping or tapping', 'Al deslizar o al tocar', 'スワイプとタップの両方', '스와이프와 탭 모두', 'Сдвигом или касанием', 'Kaydırınca veya dokununca', 'Khi vuốt hoặc chạm'],
     web_mods_swipe: ['Only swiping', 'Solo al deslizar y soltar', 'スワイプして離したときだけ', '스와이프 후 놓을 때만', 'Только сдвигом с отпусканием', 'Yalnızca kaydırıp bırakınca', 'Chỉ khi vuốt rồi thả'],
     web_mods_tap: ['Only tapping', 'Solo al tocar y volver a tocar', 'タップしてからタップしたときだけ', '탭한 뒤 다시 탭할 때만', 'Только двумя касаниями по очереди', 'Yalnızca dokunup sonra dokununca', 'Chỉ khi chạm rồi chạm'],

@@ -147,3 +147,6 @@ export const setPortrait = (v: boolean) => {
 }
 export const onSettings = (fn: () => void) => void listeners.add(fn)
 export const defaultColors = defaults.colors
+export const resetModifiers = () => {
+    for (const k of ['modLasts', 'modApplies', 'modSticks'] as const) (settings as Record<typeof k, string>)[k] = defaults[k]
+}

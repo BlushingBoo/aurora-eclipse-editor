@@ -7,7 +7,7 @@ import { Bpm, Hider, isGrouped, Note, Obj, ofKind, SpeedChange, TimeSig, TimeSki
 import { writeLevel } from '../model/write'
 import { LANGUAGES, loadLanguage, t } from '../i18n'
 import { library } from '../store/library'
-import { defaultColors, Settings, settings } from '../store/settings'
+import { defaultColors, resetModifiers, Settings, settings } from '../store/settings'
 import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
 import { ask, button, entry, h, iconButton, pickFile, toast } from './dom'
@@ -505,6 +505,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('web_mods_last'), select([['held', t('web_mods_held')], ['next', t('web_mods_next')], ['always', t('web_mods_always')]] as const, settings.modLasts, (v) => (setting('modLasts')(v), app.editor.clearMods()))),
                 field(t('web_mods_apply'), select([['both', t('web_mods_both')], ['swipe', t('web_mods_swipe')], ['tap', t('web_mods_tap')], ['none', t('web_mods_none')]] as const, settings.modApplies, setting('modApplies'))),
                 field(t('web_mods_stick'), select([['both', t('web_mods_both')], ['swipe', t('web_mods_swipe')], ['tap', t('web_mods_tap')]] as const, settings.modSticks, (v) => (setting('modSticks')(v), app.editor.clearMods()))),
+                button(t('web_mods_reset'), () => (resetModifiers(), app.editor.clearMods(), app.openPanel('settings'), toast(t('web_mods_reset_done')))),
                 button(t('web_sfx_defaults') + '…', () => openSfxDefaults(app)),
                 check(t('web_pinch'), settings.pinchZoom, setting('pinchZoom')),
                 heading(t('timeline')),
