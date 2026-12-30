@@ -248,7 +248,7 @@ export class App {
         })
         add('web_selection', () => document.createTextNode('▣'), () => [
             [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { text: '↺' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
-            [c('sel-group', t('web_hold_group'), { img: tl('note_grouped_marker') }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '±' })],
+            [c('sel-group', t('web_hold_group'), { text: '[ ]' }), c('sel-group-toggle', t('web_hold_group_toggle'), { text: '[±]' })],
         ], ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'], {
             hold: (on) => {
                 if (on && !this.editor.selectHeld) this.editor.selectUsed = false
