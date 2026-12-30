@@ -283,6 +283,8 @@ export class TimelineInput {
             this.racing = undefined
             // The second tap only brings the map up. Then one drag uses it, and a mere tap puts it away
             if (this.mapped && second && !moved && !cancelled) return
+            // The cursor comes along, or playing would jump back to where the race began
+            if (moved) this.hooks.seek(this.editor.timing.snap(this.view.place, settings.division))
             return this.hideMap()
         }
         if (this.pinch) {

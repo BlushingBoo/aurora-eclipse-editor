@@ -110,6 +110,10 @@ export class TimelineView {
     set scroll(tick: number) {
         this.wanted = tick
     }
+    /** The tick that the view is about: the anchor line, or the start once it has scrolled all the way down. */
+    get place() {
+        return this.scroll <= this.lowest + 1 ? 0 : this.scroll
+    }
     private get lowest() {
         return (this.height - START_MARGIN - this.anchorY) / this.pxPerTick
     }
@@ -769,8 +773,8 @@ export class TimelineView {
         const current = points.reduce<Obj | undefined>((a, o) => (o.tick <= this.scroll + 1 ? o : a), undefined)
         const row = Math.min(24, Math.max(15, (height - pad) / Math.max(1, points.length)))
         const x = x0 + track + 26
-        const seconds = Math.max(0, timing.toSec(this.scroll))
-        const place = `${Math.floor(timing.measureAt(this.scroll))}`
+        const seconds = Math.max(0, timing.toSec(this.place))
+        const place = `${Math.floor(timing.measureAt(this.place))}`
         const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
         ctx.textBaseline = 'middle'
         ctx.textAlign = 'right'
