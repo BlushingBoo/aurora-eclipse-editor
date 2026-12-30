@@ -84,6 +84,27 @@ export const ask = (text: string, yes: string, no: string) =>
         d.showModal()
     })
 
+/**
+ * A one-line text field. It poses as a search field because Chrome on Android puts its
+ * bar for passwords, cards and addresses above the keyboard for any other kind.
+ */
+export const entry = (props: Partial<HTMLInputElement> & { aria?: Record<string, string> } = {}) => {
+    const i = h('input', { type: 'search', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done', role: 'textbox', ...props } as object)
+    let before = i.value
+    i.addEventListener('focus', () => (before = i.value))
+    // Not as an onkeydown that hands back a value: false would swallow the key
+    i.addEventListener('keydown', (e) => {
+        if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
+        if (e.key === 'Escape') {
+            e.preventDefault()
+            i.value = before
+            i.dispatchEvent(new Event('input'))
+        }
+        i.blur()
+    })
+    return i
+}
+
 export const pickFile = (accept: string) =>
     new Promise<File | undefined>((resolve) => {
         const i = h('input', { type: 'file', accept })

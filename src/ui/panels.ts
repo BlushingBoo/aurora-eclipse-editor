@@ -10,7 +10,7 @@ import { library } from '../store/library'
 import { defaultColors, Settings, settings } from '../store/settings'
 import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
-import { ask, button, h, iconButton, pickFile, toast } from './dom'
+import { ask, button, entry, h, iconButton, pickFile, toast } from './dom'
 import { exportPanel } from './exportPanel'
 import { openSfxDefaults } from './sfxDefaults'
 import { sonolusPanel } from './sonolusPanel'
@@ -38,7 +38,7 @@ export const check = (label: string, value: boolean, set: (v: boolean) => void) 
 export const number = (value: number | undefined, set: (v: number) => void, o: { min?: number; max?: number; step?: number } = {}) => {
     const show = (v: number) => String(+v.toFixed(4))
     let shown = value === undefined ? '' : show(value)
-    const i = h('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: shown })
+    const i = entry({ inputMode: 'decimal', value: shown })
     const commit = () => {
         const v = readNumber(i.value)
         if (i.value === shown) return
@@ -49,7 +49,6 @@ export const number = (value: number | undefined, set: (v: number) => void, o: {
     }
     i.onchange = i.onblur = commit
     i.onkeydown = (e) => {
-        if (e.key === 'Enter') return i.blur()
         const by = { ArrowUp: 1, ArrowDown: -1 }[e.key]
         if (!by) return
         e.preventDefault()
@@ -72,9 +71,8 @@ export const withSign = (i: HTMLInputElement) => {
     return h('div', { className: 'signed' }, i, flip)
 }
 export const text = (value: string, set: (v: string) => void, placeholder = '') => {
-    const i = h('input', { type: 'text', value, placeholder })
+    const i = entry({ value, placeholder })
     i.onchange = () => set(i.value)
-    i.onkeydown = (e) => e.key === 'Enter' && i.blur()
     return i
 }
 export const select = <T extends string | number>(options: readonly (readonly [T, string])[], value: T | undefined, set: (v: T) => void) => {
@@ -389,7 +387,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 )
             }
             void fill()
-            const name = h('input', { type: 'text', placeholder: t('name') })
+            const name = entry({ placeholder: t('name') })
             const save = async () => {
                 const clip = app.editor.copy()
                 if (!clip) return toast(t('web_nothing_selected'))

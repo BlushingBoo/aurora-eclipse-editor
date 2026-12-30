@@ -99,8 +99,11 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .seek .fill { height: 100%; background: var(--blue); }
 .seek i { position: absolute; top: calc(50% - 7px); height: 14px; width: 2px; background: #e8c95a; pointer-events: none; }
 .seek .knob { position: absolute; top: calc(50% - 8px); width: 6px; height: 16px; margin-left: -3px; border-radius: 3px; background: #ff5d5d; pointer-events: none; }
-select, input[type='text'], input[type='number'], textarea { background: var(--night); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; min-height: 32px; min-width: 0; -webkit-user-select: text; user-select: text; touch-action: manipulation; }
-@media (pointer: coarse) { select, input[type='text'], input[type='number'], textarea { font-size: 16px; } }
+select, input[type='search'], textarea { background: var(--night); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; min-height: 32px; min-width: 0; -webkit-user-select: text; user-select: text; touch-action: manipulation; }
+@media (pointer: coarse) { select, input[type='search'], textarea { font-size: 16px; } }
+input[type='search'] { appearance: none; -webkit-appearance: none; outline-offset: 2px; }
+input[type='search']::-webkit-search-cancel-button { display: none; }
+.bar .measure { width: 84px; min-height: 30px; }
 .bar select { min-height: 30px; padding: 3px 4px; }
 .bottom .bar select { max-width: 104px; }
 .group { display: flex; align-items: center; border-radius: 8px; background: var(--night); }

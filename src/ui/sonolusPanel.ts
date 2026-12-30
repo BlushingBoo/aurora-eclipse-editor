@@ -41,7 +41,9 @@ export const sonolusPanel = (app: App): Node[] => {
                 go.textContent = t('web_sonolus_load')
             })
     }, 'primary')
-    input.onkeydown = (e) => e.key === 'Enter' && go.click()
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') go.click()
+    })
     app.onPanelClose(() => running?.abort())
     return [field(t('web_sonolus_url'), input, true), go, status, byHand]
 }

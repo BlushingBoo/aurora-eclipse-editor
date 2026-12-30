@@ -1,4 +1,4 @@
-import { h } from './dom'
+import { entry, h } from './dom'
 
 const parse = (v: string) => {
     const s = v.trim().replace(/^#/, '')
@@ -14,11 +14,11 @@ const format = (rgb: number[]) => '#' + rgb.map((v) => v.toString(16).padStart(2
  */
 export const colorField = (label: string, value: string, set: (v: string) => void) => {
     let rgb = parse(value) ?? [0, 0, 0]
-    const hex = h('input', { type: 'text', maxLength: 7, spellcheck: false, autocapitalize: 'off', aria: { label: `${label} hex` } })
+    const hex = entry({ maxLength: 7, autocapitalize: 'off', aria: { label: `${label} hex` } })
     const swatch = h('button', { type: 'button', className: 'swatch', aria: { label, expanded: 'false' } })
     const channels = ['R', 'G', 'B'].map((name, i) => {
         const range = h('input', { type: 'range', min: '0', max: '255', step: '1', aria: { label: `${label} ${name}` } })
-        const number = h('input', { type: 'number', min: '0', max: '255', step: '1', inputMode: 'numeric', aria: { label: `${label} ${name}` } })
+        const number = entry({ inputMode: 'numeric', maxLength: 3, aria: { label: `${label} ${name}` } })
         const change = (from: HTMLInputElement) => () => {
             if (from.value === '') return
             rgb = rgb.map((v, j) => (j === i ? Math.min(255, Math.max(0, Math.round(+from.value) || 0)) : v))

@@ -10,7 +10,7 @@ import * as T from '../timing/draft'
 import { TimingPlayer } from '../timing/player'
 import { clock, Grip, parseClock, Scene, SongView } from '../timing/songView'
 import type { App } from './app'
-import { ask as confirmAsk, button, h, icon, iconButton, toast } from './dom'
+import { ask as confirmAsk, button, entry, h, icon, iconButton, toast } from './dom'
 import { field, select, text, withSign } from './panels'
 import { readNumber } from './parse'
 
@@ -313,21 +313,20 @@ export class SongEditor {
         const i = Math.min(this.selected, sections.length - 1)
         this.selected = i
         const num = (get: () => number, set: (v: number) => T.TimingDraft | undefined, digits = 3) => {
-            const el = h('input', { type: 'text', inputMode: 'decimal' })
+            const el = entry({ inputMode: 'decimal' })
             let shown = ''
             el.onchange = el.onblur = () => {
                 if (el.value === shown) return
                 const v = readNumber(el.value)
                 if (!Number.isFinite(v) || !this.commit(set(v))) this.values()
             }
-            el.onkeydown = (e) => e.key === 'Enter' && el.blur()
             return { el, show: () => document.activeElement !== el && (el.value = shown = String(+get().toFixed(digits))) }
         }
         const time = () => T.times(this.draft)[i]
         const bpm = num(() => this.draft.sections[i].bpm, (v) => T.setBpm(this.draft, i, v, this.hold))
         // Same sign and name as in the chart's properties
         const offset = num(() => -this.draft.offset * 1000 || 0, (v) => ({ ...this.draft, offset: -v / 1000 }))
-        const start = h('input', { type: 'text', inputMode: 'text' })
+        const start = entry()
         start.onchange = () => {
             const v = parseClock(start.value)
             if (v === undefined || !this.commit(T.setTime(this.draft, i, v, this.hold))) this.values()
@@ -335,7 +334,7 @@ export class SongEditor {
         const beat = num(() => this.draft.sections[i].beat, (v) => T.setBeat(this.draft, i, v, this.hold), 4)
         const onBar = T.startsBar(this.draft, i)
         const { sig } = T.barAt(this.draft, sections[i].beat)
-        const meter = h('input', { type: 'text', value: `${sig.num}/${sig.den}`, disabled: !onBar, title: onBar ? '' : t('web_meter_bar') })
+        const meter = entry({ value: `${sig.num}/${sig.den}`, disabled: !onBar, title: onBar ? '' : t('web_meter_bar') })
         meter.onchange = () => {
             const m = /^\s*(\d+)\s*(?:\/\s*(\d+))?\s*$/.exec(meter.value)
             if (!m || !this.commit(T.setMeter(this.draft, i, +m[1], +(m[2] ?? 4)))) this.renderSide()
@@ -389,7 +388,9 @@ export class SongEditor {
                 e.preventDefault()
                 this.tap(e.timeStamp / 1000)
             }
-            b.onkeydown = (e) => e.key === 'Enter' && !e.repeat && this.tap(e.timeStamp / 1000)
+            b.onkeydown = (e) => {
+                if (e.key === 'Enter' && !e.repeat) this.tap(e.timeStamp / 1000)
+            }
         }
         return n
     }
@@ -705,8 +706,6 @@ export class SongEditor {
     }
     private key = (e: KeyboardEvent) => {
         if (document.querySelector('dialog[open]')) return
-        // Nothing behind this page may react
-        e.stopPropagation()
         const target = e.target as HTMLElement
         if (/INPUT|SELECT/.test(target.tagName) && (target as HTMLInputElement).type !== 'checkbox') return
         const ctrl = e.ctrlKey || e.metaKey

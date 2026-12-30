@@ -75,9 +75,12 @@ export class TimelineView {
         const dpr = (this.dpr = Math.min(3, window.devicePixelRatio || 1))
         this.width = Math.max(1, r.width)
         this.height = Math.max(1, r.height)
-        this.canvas.width = Math.round(this.width * dpr)
-        this.canvas.height = Math.round(this.height * dpr)
-        this.invalidate()
+        const [w, h] = [Math.round(this.width * dpr), Math.round(this.height * dpr)]
+        if (w === this.canvas.width && h === this.canvas.height) return this.invalidate()
+        // A new size empties the canvas, so it is filled again before anyone sees it
+        this.canvas.width = w
+        this.canvas.height = h
+        this.draw()
     }
     /** Strip beside the lanes that the ruler lines reach into, as wide as a lane. */
     get gutter() {

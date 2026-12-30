@@ -12,7 +12,7 @@ import { onSettings, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
-import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './dom'
+import { IconName, ask, button, entry, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
@@ -348,10 +348,11 @@ export class App {
             settings.snapMode = snap.value as typeof settings.snapMode
             snap.blur()
         }
-        const measure = h('input', { type: 'number', inputMode: 'numeric', placeholder: t('measure'), title: t('goto_measure'), style: 'width:84px;min-height:30px' })
+        const measure = entry({ inputMode: 'numeric', placeholder: t('measure'), title: t('goto_measure'), className: 'measure' })
         measure.onchange = () => {
             const m = Math.max(0, Math.round(+measure.value))
             measure.value = ''
+            if (!Number.isFinite(m)) return
             measure.blur()
             this.seek(this.editor.timing.measureToTick(m))
             this.view.scrollTo(this.editor.cursor)
@@ -637,7 +638,7 @@ export class App {
     editObject(id: number) {
         this.editor.select([id])
         this.openPanel('properties')
-        const first = this.sheet?.body.querySelector<HTMLInputElement>('input[type=text]')
+        const first = this.sheet?.body.querySelector<HTMLInputElement>('input[type=search]')
         if (matchMedia('(pointer: fine)').matches) first?.select()
     }
 
@@ -746,9 +747,11 @@ export class App {
         return /^[a-z]$/i.test(e.key) ? 'Key' + e.key.toUpperCase() : e.code
     }
     private key(e: KeyboardEvent) {
+        if (e.defaultPrevented) return
         const target = e.target as HTMLElement
         if (/INPUT|TEXTAREA|SELECT/.test(target.tagName) && (target as HTMLInputElement).type !== 'checkbox' && (target as HTMLInputElement).type !== 'range') return
-        if (document.querySelector('dialog[open]')) return
+        // Nothing behind a popup or the song page may react
+        if (document.querySelector('dialog[open]') || this.songEditor) return
         const { editor } = this
         const ctrl = e.ctrlKey || e.metaKey
         const letter = this.letter(e)
