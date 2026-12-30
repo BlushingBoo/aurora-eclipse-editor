@@ -20,6 +20,10 @@ export interface FanOptions {
     hover?: (id?: string) => void
     /** The finger lifts on a choice, or taps it in a fan that was left open. */
     choose: (id: string, tapped: boolean) => void
+    /** What the button itself stands for: held like a choice while the finger rests on it. A tap then never leaves the fan open. */
+    rest?: string
+    /** The finger comes down on the button. */
+    press?: () => void
     /** The button was tapped without sliding. Return true when that was handled. */
     tap?: () => boolean
     /** The button was tapped twice in a row. */
@@ -62,6 +66,7 @@ export class Fan {
     private origin = { x: 0, y: 0 }
     private pressed = 0
     private tapped = -Infinity
+    private second = false
     private current?: string
     private moved = false
     /** Middle of a cross that opened around its button. */
@@ -104,8 +109,11 @@ export class Fan {
         this.origin = { x: e.clientX, y: e.clientY }
         this.pressed = performance.now()
         this.moved = false
+        this.second = this.isTwice()
+        this.o.press?.()
         this.open()
         this.o.hold?.(true)
+        if (this.o.rest) this.o.hover?.(this.o.rest)
     }
     private move(e: PointerEvent) {
         if (e.pointerId !== this.pointer) return
@@ -137,7 +145,7 @@ export class Fan {
         if (id === this.current) return
         this.current = id
         for (const orb of this.orbs) orb.el.classList.toggle('on', orb.choice.id === id)
-        this.o.hover?.(id)
+        this.o.hover?.(id ?? this.o.rest)
         this.o.hold?.(!id)
     }
     private up(e: PointerEvent) {
@@ -148,8 +156,12 @@ export class Fan {
             this.close()
             this.o.choose(id, false)
         } else if (!this.moved && performance.now() - this.pressed < 400 && !this.o.used?.()) {
-            if (this.isTwice()) return this.runTwice()
+            if (this.second) return this.runTwice()
             this.tapped = performance.now()
+            if (this.o.rest) {
+                this.close()
+                return void this.o.tap?.()
+            }
             if (this.o.tap?.()) this.close()
             else this.pin()
         } else this.close()
@@ -241,23 +253,24 @@ export class Fan {
         return [[x, y - CROSS], [x - CROSS, y], [x, y + CROSS], [x + CROSS, y]]
     }
     /** On a phone held sideways full arcs do not fit, so the choices bow out in short columns. */
-    private columnSpots(count: number): [number, number][] {
+    private columnSpots(rows: Choice[][]): [number, number][] {
         const r = this.el.getBoundingClientRect()
         const sign = this.o.side === 'left' ? 1 : -1
         const step = 66
         const per = Math.max(3, Math.floor((innerHeight - 16) / step))
-        return Array.from({ length: count }, (_, i): [number, number] => {
-            const col = Math.floor(i / per)
-            const row = i % per
-            const bow = Math.sin(((row + 0.5) / per) * Math.PI) * 26
+        // A column for each row of choices where those fit, else one after the other
+        const count = rows.flat().length
+        const cols = rows.length < 3 && rows.every((r) => r.length <= per) && count > per ? rows.map((r) => r.length) : Array.from({ length: Math.ceil(count / per) }, () => per)
+        return cols.flatMap((size, col) => Array.from({ length: size }, (_, row) => [col, row, size])).slice(0, count).map(([col, row, size]): [number, number] => {
+            const bow = Math.sin(((row + 0.5) / size) * Math.PI) * 26
             const edge = sign > 0 ? r.right : r.left
-            return [edge + sign * (28 + col * 76 + bow), innerHeight / 2 - 6 + (row - (per - 1) / 2) * step]
+            return [edge + sign * (28 + col * 76 + bow), innerHeight / 2 - 6 + (row - (size - 1) / 2) * step]
         })
     }
     /** Arcs around the button that open towards the middle of the screen. */
     private arcSpots(rows: Choice[][]): [number, number][] {
         const c = this.center()
-        if (innerHeight < 480 && rows.flat().length > 5) return this.columnSpots(rows.flat().length)
+        if (innerHeight < 480 && rows.flat().length > 5) return this.columnSpots(rows)
         const low = c.y > innerHeight * 0.62
         const sign = this.o.side === 'left' ? 1 : -1
         // Corner buttons sweep a quarter, and further the closer they are to the middle

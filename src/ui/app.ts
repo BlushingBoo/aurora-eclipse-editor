@@ -4,7 +4,7 @@ import { Mod, SELECT_MODS, STEPPING_MODS } from '../editor/mods'
 import { t } from '../i18n'
 import { writeLevel } from '../model/write'
 import { gzip } from '../model/entities'
-import { isGrouped, newScore, ofKind } from '../model/types'
+import { Score, isGrouped, newScore, ofKind } from '../model/types'
 import { drawBackdrop } from '../preview/backdrop'
 import { PREVIEW_ASSETS, forgetTints, Stage } from '../preview/stage'
 import { download, library, SavedFile, Session } from '../store/library'
@@ -243,12 +243,34 @@ export class App {
             c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
         ]], ['skip', 'hidden'])
         const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
-            [1, 2, 3, 4, 0].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : n ? `${n}` : t('web_default')), {
-                ...(n ? { img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]) } : { text: Object.values(settings.sfxDefaults).some(Boolean) ? '↺' : '1' }),
+            [1, 2, 3, 4].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : `${n}`), {
+                img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]),
                 color: kind === 'conn' ? '#53d06a' : '#dfe6ff',
             }))
-        add('web_sfx', () => img(tl('SFX_Alt2')), () => [sounds('sfx'), sounds('conn')], ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'], {
-            twice: () => openSfxDefaults(this),
+        // The button itself is MMW4A's F5: it puts the default sounds back, of connectors too
+        const all: Mod[] = ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4']
+        let armed = false
+        let done: { before: Score; after: Score } | undefined
+        add('web_sfx', () => (this.editor.mods.has('sfx-0') ? label('↺') : img(tl('SFX_Alt2'))), () => [sounds('sfx'), sounds('conn')], all, {
+            rest: 'sfx-0',
+            press: () => (armed = all.some((m) => this.editor.mods.has(m))),
+            used: () => this.used,
+            tap: () => {
+                if (armed) for (const m of all) this.editor.setMod(m, false)
+                else {
+                    const before = this.editor.score
+                    this.fanChoose(all, 'sfx-0', true)
+                    done = { before, after: this.editor.score }
+                }
+                return true
+            },
+            twice: () => {
+                // The first tap was not meant to change anything then
+                if (done && done.after !== done.before && this.editor.score === done.after) this.editor.undo()
+                done = undefined
+                for (const m of all) this.editor.setMod(m, false)
+                openSfxDefaults(this)
+            },
         })
         add('web_selection', () => document.createTextNode('▣'), () => [
             [c('sel-toggle', t('web_toggle'), { text: '±' }), c('sel-box', t('web_box'), { text: '▣' }), c('reset', t('web_reset'), { text: '↺' }), c('delete', t('delete'), { text: '×', color: '#ff6b6b' })],
