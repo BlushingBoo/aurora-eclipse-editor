@@ -2,7 +2,7 @@ import { Editor } from '../editor/editor'
 import { simlineIcon } from '../editor/mods'
 import { gridStep } from '../model/tempo'
 import {
-    byTickLane, GroupedObj, Hider, isGrouped, isTiming, Note, Obj, outlineNeighbours, Score, Sfx, SpeedChange, TimeSkip,
+    byTickLane, GroupedObj, Hider, isGrouped, isTiming, Note, Obj, holdInTime, outlineNeighbours, Score, Sfx, SpeedChange, TimeSkip,
 } from '../model/types'
 import { simlines } from '../model/write'
 import { settings } from '../store/settings'
@@ -42,6 +42,7 @@ export class TimelineView {
     width = 1
     height = 1
     private wanted = 0
+    private dpr = 1
     box?: Box
     ghost?: Ghost
     hover?: { tick: number; lane: number }
@@ -64,18 +65,18 @@ export class TimelineView {
 
     constructor(readonly canvas: HTMLCanvasElement, readonly editor: Editor) {
         this.ctx = canvas.getContext('2d')!
+        canvas.addEventListener('contextrestored', () => this.invalidate())
     }
 
     // ---- geometry -------------------------------------------------------
 
     resize() {
         const r = this.canvas.getBoundingClientRect()
-        const dpr = Math.min(3, window.devicePixelRatio || 1)
+        const dpr = (this.dpr = Math.min(3, window.devicePixelRatio || 1))
         this.width = Math.max(1, r.width)
         this.height = Math.max(1, r.height)
         this.canvas.width = Math.round(this.width * dpr)
         this.canvas.height = Math.round(this.height * dpr)
-        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         this.invalidate()
     }
     /** Strip on both sides of the lanes that the ruler lines reach into. */
@@ -272,6 +273,8 @@ export class TimelineView {
     draw() {
         this.index()
         const { ctx, width, height, editor } = this
+        // A phone may take the canvas away for a while, and hands it back without its scale
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
         ctx.globalAlpha = 1
         ctx.fillStyle = '#0d1016'
         ctx.fillRect(0, 0, width, height)
@@ -287,7 +290,7 @@ export class TimelineView {
         const shown = (o: Obj) => !isGrouped(o) || !editor.score.layers[o.layer]?.hidden || o.layer === editor.layer
 
         for (const h of editor.score.holds.values()) {
-            const chain = [h.start, ...h.mids, h.end].map((id) => editor.score.objs.get(id) as Note)
+            const chain = holdInTime(editor.score, h)
             if (chain[chain.length - 1].tick < from || chain[0].tick > to || !shown(chain[0])) continue
             this.drawHold(chain, front(chain[0]) || front(chain[chain.length - 1]) ? 1 : 0.35)
         }

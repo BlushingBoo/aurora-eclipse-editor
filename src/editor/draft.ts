@@ -1,5 +1,5 @@
 import { Timing } from '../model/tempo'
-import { byTickLane, GroupedObj, Hold, isGrouped, Layer, NewObj, Note, Obj, OTHER_ID_BASE, Score } from '../model/types'
+import { byTickLane, GroupedObj, Hold, holdInTime, isGrouped, Layer, NewObj, Note, Obj, OTHER_ID_BASE, Score } from '../model/types'
 
 /** A mutable copy of a score. Objects inside stay immutable: replace, never edit. */
 export class Draft implements Score {
@@ -115,12 +115,18 @@ export class Draft implements Score {
         return { life: this.life, musicOffset: this.musicOffset, layers: this.layers, objs: this.objs, holds: this.holds }
     }
 
+    /** Whether nothing overtook anything in a hold. Then it stays as it is, even one that a charter made run backwards. */
+    private sameOrder(id: number, h: Hold, now: Note[]) {
+        const old = this.base.holds.get(id)
+        if (!old || old.start !== h.start || old.end !== h.end || old.mids.join() !== h.mids.join()) return false
+        return holdInTime(this.base, old).every((n, i) => n.id === now[i].id && (n.step === 'skip') === (now[i].step === 'skip'))
+    }
     /** The first and last visible-outline pieces are the start and the end, whatever they were before. */
     private normalizeHold(id: number) {
         const h = this.holds.get(id)
         if (!h) return
         const all = [h.start, ...h.mids, h.end].map((x) => this.note(x)!).filter(Boolean).sort(byTickLane)
-        if (all.length < 2) return
+        if (all.length < 2 || this.sameOrder(id, h, all)) return
         let solid = all.filter((n) => n.step !== 'skip')
         if (solid.length < 2) solid = [all[0], all[all.length - 1]]
         const start = solid[0]

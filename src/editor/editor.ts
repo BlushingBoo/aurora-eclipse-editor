@@ -2,7 +2,7 @@ import { readLevel } from '../model/read'
 import { gunzip, gzip } from '../model/entities'
 import { gridStep, Timing } from '../model/tempo'
 import {
-    DEFAULT_LANE, isGrouped, isModifier, NewObj, newScore, Note, Obj, ofKind, Score,
+    DEFAULT_LANE, holdInTime, isGrouped, isModifier, NewObj, newScore, Note, Obj, ofKind, Score,
 } from '../model/types'
 import { writeLevel } from '../model/write'
 import { settings } from '../store/settings'
@@ -290,7 +290,7 @@ export class Editor {
         let bestDistance = Infinity
         const note = (id: number) => this.score.objs.get(id) as Note
         for (const [id, h] of this.score.holds) {
-            const solid = [h.start, ...h.mids, h.end].map(note).filter((n) => n.step !== 'skip')
+            const solid = holdInTime(this.score, h).filter((n) => n.step !== 'skip')
             if (!this.editable(solid[0]) && !this.editable(solid[solid.length - 1])) continue
             for (let i = 0; i + 1 < solid.length; i++) {
                 const [a, b] = [solid[i], solid[i + 1]]

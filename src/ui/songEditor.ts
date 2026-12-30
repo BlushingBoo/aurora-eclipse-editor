@@ -90,6 +90,10 @@ export class SongEditor {
         this.listen(music)
         document.body.append(this.el)
         this.resizer.observe(canvas)
+        canvas.addEventListener('contextrestored', () => {
+            this.view.resize()
+            this.dirty = true
+        })
         this.view.resize()
         this.view.scale = Math.max(this.view.width / 12, this.view.width / (music.duration + 1))
         this.view.scroll(this.player.time - this.view.width / this.view.scale / 4)

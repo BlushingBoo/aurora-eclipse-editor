@@ -230,7 +230,6 @@ export class Stage {
 
     private drawConnectors(ctx: CanvasRenderingContext2D, now: number, sh: number, _R: number, speed: number, point: (l: number, p: number) => [number, number]) {
         for (const { chain } of this.holds) {
-            if (chain[chain.length - 1].time <= now) continue
             // One path per opacity, so joints do not show through
             let run: [number, number, number][] = []
             let alpha = 0
@@ -240,7 +239,10 @@ export class Stage {
             }
             for (let i = 0; i + 1 < chain.length; i++) {
                 const [a, b] = [chain[i], chain[i + 1]]
-                if (b.time <= now) continue
+                if (a.time <= now && b.time <= now) {
+                    flush()
+                    continue
+                }
                 let [ta, tb, la, lb] = [this.place(a, now, speed), this.place(b, now, speed), a.lane, b.lane]
                 if (a.time <= now) {
                     la = Math.abs(tb - ta) > 1e-6 ? remap(ta, tb, a.lane, b.lane, 0) : a.lane
@@ -324,9 +326,8 @@ export class Stage {
         }
         // Stars that keep flying off a held note
         for (const { chain } of this.holds) {
-            const end = chain[chain.length - 1]
-            if (chain[0].time > now || end.time <= now || chain[0].time < from) continue
-            const k = chain.findIndex((n) => n.time > now)
+            const k = chain.findIndex((n, i) => i && n.time > now && chain[i - 1].time <= now)
+            if (k < 1 || chain[0].time < from) continue
             const [a, b] = [chain[k - 1], chain[k]]
             const [ta, tb] = [this.place(a, now, settings.pvSpeed), this.place(b, now, settings.pvSpeed)]
             const [x, y] = point(Math.abs(tb - ta) > 1e-6 ? remap(ta, tb, a.lane, b.lane, 0) : a.lane, 1)
@@ -450,6 +451,7 @@ const PARTICLE: Record<PvNote['kind'], [string, string]> = {
     down: ['#8000ff', '#b773fb'],
 }
 const tints = new Map<string, HTMLCanvasElement>()
+export const forgetTints = () => tints.clear()
 const tinted = (name: string, color?: string) => {
     const img = image(`textures/preview/${name}.png`)
     if (!img || !color) return img

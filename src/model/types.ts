@@ -164,6 +164,9 @@ export const newScore = (): Score => {
     }
 }
 
+/** All pieces of a hold from early to late. Some charts let a hold run backwards for effect, so its start need not come first. */
+export const holdInTime = (s: Score, h: Hold) => [h.start, ...h.mids, h.end].map((id) => s.objs.get(id) as Note).sort(byTickLane)
+
 /** The non-skip hold pieces around a mid, which define the outline there. */
 export const outlineNeighbours = (s: Score, n: Note): [Note, Note] | undefined => {
     const h = s.holds.get(n.hold)

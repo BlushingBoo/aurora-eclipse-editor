@@ -6,7 +6,7 @@ import { writeLevel } from '../model/write'
 import { gzip } from '../model/entities'
 import { isGrouped, newScore, ofKind } from '../model/types'
 import { drawBackdrop } from '../preview/backdrop'
-import { PREVIEW_ASSETS, Stage } from '../preview/stage'
+import { PREVIEW_ASSETS, forgetTints, Stage } from '../preview/stage'
 import { download, library, SavedFile, Session } from '../store/library'
 import { onSettings, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
@@ -92,6 +92,10 @@ export class App {
 
     constructor(private root: HTMLElement) {
         this.view = new TimelineView(this.canvas, this.editor)
+        this.pvCanvas.addEventListener('contextrestored', () => {
+            forgetTints()
+            this.lastPreview = ''
+        })
         this.input = new TimelineInput(this.view, this.editor, {
             editObject: (id) => this.editObject(id),
             contextMenu: (x, y) => this.contextMenu(x, y),
@@ -356,6 +360,8 @@ export class App {
             this.seekEl.onpointermove = drag
             drag(e)
         }
+        // Chrome moves touches to the button next door unless this takes clicks too
+        this.seekEl.addEventListener('click', () => {})
         this.seekEl.onpointerup = this.seekEl.onpointercancel = () => (this.seekEl.onpointermove = null)
         return h('div', { className: 'bar' },
             this.seekEl,
@@ -818,7 +824,7 @@ export class App {
     // ---- playback -----------------------------------------------------------------
 
     seek(tick: number) {
-        const playing = this.audio.playing
+        const playing = this.audio.playing || this.audio.starting
         this.editor.setCursor(tick)
         if (playing) void this.audio.play(this.editor.timing.toSec(this.editor.cursor))
     }
@@ -826,14 +832,14 @@ export class App {
         this.seek(this.editor.timing.toTick(Math.min(this.seekLength, Math.max(0, sec))))
     }
     togglePlay() {
-        if (this.audio.playing) return this.pause()
+        if (this.audio.playing || this.audio.starting) return this.pause()
         this.pressTick = this.editor.cursor
         this.playBtn.replaceChildren(icon('pause'))
         if (settings.followCursor) this.view.reveal(this.pressTick)
         void this.audio.play(this.now)
     }
     pause() {
-        if (!this.audio.playing) return
+        if (!this.audio.playing && !this.audio.starting) return
         this.audio.stop()
         this.playBtn.replaceChildren(icon('play'))
         this.editor.setCursor(settings.returnOnPause ? this.pressTick : this.editor.timing.toTick(this.audio.time))

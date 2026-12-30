@@ -18,6 +18,7 @@ const variant = (s: Sound, sfx: Sfx) => (sfx < 2 ? s : s + sfx)
 export const soundEvents = (score: Score, timing: Timing): SoundEvent[] => {
     const out: SoundEvent[] = []
     const seen = new Set<string>()
+    const loops = new Map<string, [number, number][]>()
     for (const n of ofKind(score, 'note')) {
         if (n.step === 'hidden' || n.sfx === 1) continue
         const sound = variant(n.flick !== 'none' ? 'flick' : n.role === 'mid' || n.role === 'end' ? 'tick' : 'perfect', n.sfx)
@@ -30,11 +31,18 @@ export const soundEvents = (score: Score, timing: Timing): SoundEvent[] => {
         const chain = [h.start, ...h.mids, h.end].map((id) => score.objs.get(id) as Note)
         for (let i = 1; i < chain.length; i++) {
             const { connSfx } = chain[i]
-            if (connSfx === 1 || chain[i].tick === chain[i - 1].tick) continue
-            const start = chain[i - 1].tick
-            // Segments with the same sound run on as one loop
-            while (i + 1 < chain.length && chain[i + 1].connSfx === connSfx) i++
-            out.push({ time: timing.toSec(start), until: timing.toSec(chain[i].tick), sound: variant('connect', connSfx) })
+            // Stretches that run backwards in time make no sound
+            if (connSfx === 1 || chain[i].tick <= chain[i - 1].tick) continue
+            const sound = variant('connect', connSfx)
+            loops.set(sound, [...(loops.get(sound) ?? []), [timing.toSec(chain[i - 1].tick), timing.toSec(chain[i].tick)]])
+        }
+    }
+    // As in MMW4A, holds with the same sound share one loop, or it would get louder with every hold
+    for (const [sound, spans] of loops) {
+        let last: SoundEvent | undefined
+        for (const [time, until] of spans.sort((a, b) => a[0] - b[0])) {
+            if (last && time <= last.until! + 0.005) last.until = Math.max(last.until!, until)
+            else out.push((last = { time, until, sound }))
         }
     }
     return out.sort((a, b) => a.time - b.time)
@@ -54,6 +62,11 @@ export class AudioEngine {
     private clickGain = this.ctx.createGain()
     private source?: AudioBufferSourceNode
     private live = new Set<AudioBufferSourceNode>()
+    /** Everything the current playback sounds through. It is cut off as a whole, so nothing can ring on. */
+    private run?: { music: GainNode; se: GainNode; click: GainNode }
+    /** Counts starts and stops, so that a start still waiting for its sounds can be called off. */
+    private ticket = 0
+    starting = false
     private startedAt = 0
     private from = 0
     private events: SoundEvent[] = []
@@ -124,8 +137,18 @@ export class AudioEngine {
     }
 
     async play(from: number, rate = this.rate) {
+        const ticket = ++this.ticket
+        if (!this.playing) this.from = from
+        this.starting = true
         await this.unlock()
+        if (ticket !== this.ticket) return
         this.stop()
+        const to = (out: AudioNode) => {
+            const g = this.ctx.createGain()
+            g.connect(out)
+            return g
+        }
+        this.run = { music: to(this.musicGain), se: to(this.seGain), click: to(this.clickGain) }
         this.rate = rate
         this.from = from
         this.startedAt = this.ctx.currentTime + 0.06
@@ -134,7 +157,7 @@ export class AudioEngine {
             const s = this.ctx.createBufferSource()
             s.buffer = this.music
             s.playbackRate.value = rate
-            s.connect(this.musicGain)
+            s.connect(this.run.music)
             const into = from - this.offset
             if (into < this.music.duration) s.start(into >= 0 ? this.startedAt : this.startedAt - into / rate, Math.max(0, into))
             this.source = s
@@ -144,6 +167,8 @@ export class AudioEngine {
         this.schedule()
     }
     stop() {
+        this.ticket++
+        this.starting = false
         if (!this.playing) return
         this.from = this.time
         this.playing = false
@@ -157,6 +182,8 @@ export class AudioEngine {
         }
         this.live.clear()
         this.source = undefined
+        for (const g of Object.values(this.run ?? {})) g.disconnect()
+        this.run = undefined
     }
     /** Picks up chart edits made while the song runs. */
     rebuild(fromStart = false) {
@@ -172,16 +199,16 @@ export class AudioEngine {
     private at(time: number) {
         return this.startedAt + (time - this.from) / this.rate
     }
-    private fire(e: SoundEvent, out: AudioNode = this.seGain) {
+    private fire(e: SoundEvent, out = this.run?.se) {
         const buffer = this.samples.get(e.sound)
-        if (!buffer) return
+        if (!buffer || !out) return
         const s = this.ctx.createBufferSource()
         s.buffer = buffer
         s.connect(out)
         s.start(Math.max(this.ctx.currentTime, this.at(e.time)))
         if (e.until) {
             s.loop = true
-            s.stop(this.at(e.until))
+            s.stop(Math.max(0, this.at(e.until)))
         }
         this.live.add(s)
         s.onended = () => this.live.delete(s)
@@ -208,7 +235,7 @@ export class AudioEngine {
         const { timing } = this.editor
         for (; timing.toSec(this.nextBeat) < until; this.nextBeat += 480) {
             const strong = timing.measureToTick(timing.measureAt(this.nextBeat)) === this.nextBeat
-            this.fire({ time: timing.toSec(this.nextBeat), sound: strong ? 'strong' : 'weak' }, this.clickGain)
+            this.fire({ time: timing.toSec(this.nextBeat), sound: strong ? 'strong' : 'weak' }, this.run?.click)
         }
     }
 
