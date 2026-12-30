@@ -242,15 +242,17 @@ export class App {
             c('flick-right', t('right'), { img: skin('timeline_flick_right'), color: '#ff9a3a' }),
             c('flick-none', t('web_reset'), { glyph: 'flick-none' }),
         ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none'], { cross: true })
+        const hidden = () => c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' })
+        const skip = () => c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' })
         add('web_subtyping', () => img(skin('timeline_hold_step_normal')), () => [
             [
-                c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
-                c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
+                // In portrait the arc starts beneath the button, and the first two trade places
+                ...(this.root.className === 'bottom' ? [skip(), hidden()] : [hidden(), skip()]),
                 c('tick-none', t('web_reset'), { glyph: 'tick-none' }),
             ],
             [
-                c('sim', t('web_simline'), { img: tl('simline_disabled') }), c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
-                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('mark', t('web_mark'), { img: tl('timeline_question_comment') }),
+                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
+                c('sim', t('web_simline'), { img: tl('simline_disabled') }), c('mark', t('web_mark'), { img: tl('timeline_question_comment') }),
                 c('unmark', t('web_unmark'), { glyph: 'unmark' }),
             ],
         ], ['skip', 'hidden', 'tick-none', 'sim', 'type', 'ease', 'mark', 'unmark', 'sub'], { lean: true })
