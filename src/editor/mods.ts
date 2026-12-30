@@ -10,7 +10,7 @@ export const STEP_MODS = AMOUNTS.flatMap((a): Mod[] => [`by-${a}`, `by+${a}`])
 /** Everything a held desktop key or a touch manifold can do to an object. */
 export type Mod =
     | 'flick-up' | 'flick-left' | 'flick-down' | 'flick-right'
-    | 'win-perfect' | 'win-great' | 'win-good'
+    | 'win-perfect' | 'win-great' | 'win-good' | 'win-none'
     | 'skip' | 'hidden'
     | 'sfx-1' | 'sfx-2' | 'sfx-3' | 'sfx-4' | 'sfx-0'
     | 'conn-1' | 'conn-2' | 'conn-3' | 'conn-4' | 'conn-0'
@@ -74,7 +74,7 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
             break
         case 'win': {
             if (o.step === 'hidden') break
-            const shorten = ({ perfect: 1, great: 2, good: 3 } as Record<string, Shorten>)[arg]
+            const shorten = ({ none: 0, perfect: 1, great: 2, good: 3 } as Record<string, Shorten>)[arg]
             // Plain ticks already end at the Good window
             if (shorten === 3 && o.flick === 'none' && (o.role === 'mid' || o.role === 'end')) break
             d.patch(o, { shorten })

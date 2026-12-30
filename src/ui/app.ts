@@ -32,7 +32,7 @@ const DIVISIONS = [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192]
 /** Only one of each can be on an object, so arming one drops the other. */
 const FAMILIES: Mod[][] = [
     ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'hidden'],
-    ['win-perfect', 'win-great', 'win-good'],
+    ['win-perfect', 'win-great', 'win-good', 'win-none'],
     ['skip', 'hidden'],
     ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
@@ -233,7 +233,8 @@ export class App {
             c('win-perfect', t('perfect'), { img: tl('early_perfect') }),
             c('win-great', t('great'), { img: tl('early_great'), color: '#ff4d88' }),
             c('win-good', t('good'), { img: tl('early_good'), color: '#e0a010' }),
-        ]], ['win-perfect', 'win-great', 'win-good'])
+            c('win-none', t('web_reset'), { glyph: 'win-none' }),
+        ]], ['win-perfect', 'win-great', 'win-good', 'win-none'])
         add('flick', () => img(skin('timeline_flick_up')), () => [[
             c('flick-up', t('up'), { img: skin('timeline_flick_up'), color: '#ff5fd0' }),
             c('flick-left', t('left'), { img: skin('timeline_flick_left'), color: '#ff4040' }),
@@ -557,7 +558,7 @@ export class App {
         if (names[m]) return t(names[m]!)
         if (m.startsWith('by')) return m.slice(2).replace('-', '−')
         if (family === 'flick') return t('flick_' + arg)
-        if (family === 'win') return t(arg)
+        if (family === 'win') return arg === 'none' ? `${t('web_early')}: ${t('web_reset')}` : t(arg)
         if (family === 'sfx' || family === 'conn') return `${t(family === 'sfx' ? 'web_sfx' : 'web_connector')}: ${arg === '0' ? t('web_default') : arg === '1' ? t('web_mute') : arg}`
         return ({ 'big+': '+1', 'big-': '−1', 'small+': '+0.1', 'small-': '−0.1' } as Record<string, string>)[m]
     }
