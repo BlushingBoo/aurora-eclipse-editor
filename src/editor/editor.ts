@@ -72,8 +72,9 @@ export class Editor {
         try {
             level = JSON.parse(await gunzip(file))
         } catch {
-            throw new Error('This file is not a gzipped chart')
+            level = undefined
         }
+        if (!Array.isArray(level?.entities)) throw new Error('This file is not a chart')
         this.load(readLevel(level), name)
     }
     save() {

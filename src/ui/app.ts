@@ -128,7 +128,11 @@ export class App {
         addEventListener('dragover', (e) => e.preventDefault())
         addEventListener('drop', (e) => {
             e.preventDefault()
-            for (const f of e.dataTransfer?.files ?? []) void (/\.gz$|\.json$/i.test(f.name) ? this.loadChart(f, f.name) : f.type.startsWith('audio') || /\.(mp3|ogg|opus|wav|flac|m4a)$/i.test(f.name) ? this.attachSong(f, f.name) : undefined)
+            for (const f of e.dataTransfer?.files ?? []) {
+                if (f.type.startsWith('audio') || /\.(mp3|ogg|opus|wav|flac|m4a)$/i.test(f.name)) void this.attachSong(f, f.name)
+                // Charts may come without an extension, so whatever is not a picture gets a try
+                else if (!/^(image|video)\//.test(f.type)) void this.loadChart(f, f.name)
+            }
         })
         void this.restore()
         const frame = () => {
@@ -904,13 +908,14 @@ export class App {
         this.closePanel()
     }
     async openChart() {
-        const f = await pickFile('.gz,.json,application/gzip,application/x-gzip')
+        // No filter: the earlier mobile editor exported charts without an extension, and a filter would hide them
+        const f = await pickFile('')
         if (f) await this.loadChart(f, f.name)
     }
     private async loadChart(f: Blob, name: string, song?: SavedFile) {
         await this.shelve()
         try {
-            await this.editor.open(f, name.replace(/_autosave(?=\.gz$)/i, ''))
+            await this.editor.open(f, name.trim().replace(/(_autosave)?\.gz$|\.json$/i, '') + '.gz')
         } catch (e) {
             return toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
         }
