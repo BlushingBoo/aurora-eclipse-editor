@@ -567,26 +567,29 @@ export class TimelineView {
         ctx.fillText(int, left, y + u * 0.03)
     }
 
-    /** Judgment windows at true scale: ±50, 83, 117 and 167 ms, cut on the early side. */
+    /**
+     * Judgment windows at true scale: ±50, 83, 117 and 167 ms, in MMW4A's colors. Every
+     * note can be hit as late as Bad. Only the early side differs: ticks start at Good
+     * there, and any note may be cut shorter.
+     */
     private drawHitbox(o: Note, x: number) {
         const { ctx } = this
         const { timing } = this.editor
         const t = timing.toSec(o.tick)
         const plainTick = (o.role === 'mid' || o.role === 'end') && o.flick === 'none'
-        const last = plainTick ? 3 : 4
-        const early = o.shorten || last
+        const early = o.shorten || (plainTick ? 3 : 4)
         const width = this.laneWidth * 1.8
-        const windows = [3, 5, 7, 10].map((f) => f / 60)
+        const windows = [0, 3, 5, 7, 10].map((f) => f / 60)
         const colors = ['#ffffff80', '#ff007180', '#ff9b0080', '#00771580']
-        const alpha = ctx.globalAlpha
-        for (let i = 3; i >= 0; i--) {
-            const top = i < last ? this.y(timing.toTick(t + windows[i])) : undefined
-            const bottom = this.y(timing.toTick(t - windows[Math.min(i, early - 1)]))
-            if (top === undefined) continue
-            ctx.fillStyle = colors[i]
-            ctx.fillRect(x - width / 2, top, width, bottom - top)
+        const band = (from: number, to: number) => {
+            const [a, b] = [this.y(timing.toTick(t + to)), this.y(timing.toTick(t + from))]
+            ctx.fillRect(x - width / 2, a, width, b - a)
         }
-        ctx.globalAlpha = alpha
+        colors.forEach((color, i) => {
+            ctx.fillStyle = color
+            band(windows[i], windows[i + 1])
+            if (i < early) band(-windows[i + 1], -windows[i])
+        })
     }
 
     private chip(o: Obj) {
