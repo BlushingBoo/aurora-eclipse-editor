@@ -2,6 +2,7 @@ import { Editor } from '../editor/editor'
 import { applyMod, giveSounds, Mod, STEPPING_MODS } from '../editor/mods'
 import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
 import { settings } from '../store/settings'
+import { Press, watchPresses } from '../ui/fingers'
 import { Box, Ghost, TimelineView } from './view'
 
 interface Finger {
@@ -54,7 +55,7 @@ export class TimelineInput {
     private drag?: Drag
     private touch = false
     private ctrl = false
-    private pinch?: { y0: number; y: number; gap0: number; mode: '' | 'scroll' | 'zoom'; zoom: number; anchorTick: number }
+    private pinch?: { y0: number; y: number; apart: Finger; gap0: number; mode: '' | 'scroll' | 'zoom'; zoom: number; anchorTick: number }
     /** The map is up and waits for the drag that it is meant for. */
     private mapped = false
     private gutterTap = { time: -Infinity, y: 0, cursor: 0 }
@@ -71,10 +72,7 @@ export class TimelineInput {
 
     constructor(private view: TimelineView, private editor: Editor, private hooks: Hooks) {
         const c = view.canvas
-        c.addEventListener('pointerdown', (e) => this.down(e))
-        c.addEventListener('pointermove', (e) => this.move(e))
-        c.addEventListener('pointerup', (e) => this.up(e))
-        c.addEventListener('pointercancel', (e) => this.up(e, true))
+        watchPresses(c, { down: (e) => this.down(e), move: (e) => this.move(e), up: (e, cancelled) => this.up(e, cancelled) })
         c.addEventListener('pointerleave', () => {
             view.hover = undefined
             view.invalidate()
@@ -83,8 +81,6 @@ export class TimelineInput {
         c.addEventListener('contextmenu', (e) => e.preventDefault())
         // Chrome moves touches near the edge to the button next door unless the canvas takes clicks too
         c.addEventListener('click', () => {})
-        // iOS ignores touch-action for its magnifier and callout
-        c.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
         editor.on((t) => {
             if (t === 'clip') {
                 this.pasteTick = this.editor.timing.snap(this.editor.cursor, settings.division)
@@ -94,7 +90,7 @@ export class TimelineInput {
         })
     }
 
-    private point(e: PointerEvent | WheelEvent): Finger {
+    private point(e: Press | WheelEvent): Finger {
         const r = this.view.canvas.getBoundingClientRect()
         return { x: e.clientX - r.left, y: e.clientY - r.top }
     }
@@ -109,12 +105,17 @@ export class TimelineInput {
         return this.touch || !this.view.hover ? undefined : this.view.hit(this.last.x, this.last.y, false)
     }
 
-    private down(e: PointerEvent) {
+    private down(e: Press) {
         const p = this.point(e)
+        const { drag, view } = this
+        if (drag?.kind === 'scroll' && this.fingers.size === 1 && view.gutterSide(p.x) * view.gutterSide(this.start.x) < 0) {
+            // One gutter scrolls while a tap on the other puts the cursor there. Not a gesture of two
+            drag.moved = true
+            return this.seekTo(p)
+        }
         this.touch = e.pointerType === 'touch'
         this.velocity = 0
         cancelAnimationFrame(this.frame)
-        this.view.canvas.setPointerCapture(e.pointerId)
         this.fingers.set(e.pointerId, p)
         ;(document.activeElement as HTMLElement | null)?.blur?.()
 
@@ -130,7 +131,6 @@ export class TimelineInput {
             return
         }
         if (e.button === 1) {
-            e.preventDefault()
             const hit = this.view.hit(p.x, p.y, false)
             if (!hit && !this.view.playing) this.seekTo(p)
             if (hit) this.editor.selectFamily(hit.id, e.ctrlKey || e.metaKey)
@@ -201,7 +201,7 @@ export class TimelineInput {
         this.hooks.seek(this.spot(p).tick)
     }
 
-    private move(e: PointerEvent) {
+    private move(e: Press) {
         const p = this.point(e)
         if (e.pointerType === 'mouse' && !this.fingers.size) {
             this.last = p
@@ -275,7 +275,7 @@ export class TimelineInput {
         view.invalidate()
     }
 
-    private up(e: PointerEvent, cancelled = false) {
+    private up(e: Press, cancelled = false) {
         const known = this.fingers.delete(e.pointerId)
         if (this.racing) {
             if (this.fingers.size) return this.steadyRace()
@@ -305,7 +305,7 @@ export class TimelineInput {
         this.view.invalidate()
     }
 
-    private finish(drag: Drag, e: PointerEvent) {
+    private finish(drag: Drag, e: Press) {
         const { editor, view } = this
         const p = this.last
         switch (drag.kind) {
@@ -366,7 +366,7 @@ export class TimelineInput {
         }
     }
 
-    private tap(hit: Obj | undefined, e: PointerEvent) {
+    private tap(hit: Obj | undefined, e: Press) {
         const { editor } = this
         const now = performance.now()
         if (!hit) {
@@ -486,13 +486,17 @@ export class TimelineInput {
 
     // ---- scrolling ------------------------------------------------------
 
-    private get gap() {
+    private get apart(): Finger {
         const [a, b] = [...this.fingers.values()]
-        return Math.max(20, Math.abs(a.y - b.y))
+        return { x: b.x - a.x, y: b.y - a.y }
+    }
+    private get gap() {
+        const { x, y } = this.apart
+        return Math.max(20, Math.hypot(x, y))
     }
     private beginPinch() {
         const y = this.middle
-        this.pinch = { y0: y, y, gap0: this.gap, mode: '', zoom: settings.zoom, anchorTick: this.view.tickAt(y) }
+        this.pinch = { y0: y, y, apart: this.apart, gap0: this.gap, mode: '', zoom: settings.zoom, anchorTick: this.view.tickAt(y) }
         this.moveTime = performance.now()
     }
     /** Two fingers either scroll or zoom, decided once per gesture so they never mix. */
@@ -501,7 +505,9 @@ export class TimelineInput {
         if (this.fingers.size < 2) return
         const [y, gap] = [this.middle, this.gap]
         if (!s.mode) {
-            const spread = settings.pinchZoom ? Math.abs(gap - s.gap0) : 0
+            // How far the fingers moved against each other, in whatever direction they lie
+            const { x: dx, y: dy } = this.apart
+            const spread = settings.pinchZoom ? Math.hypot(dx - s.apart.x, dy - s.apart.y) : 0
             const travel = Math.abs(y - s.y0)
             // Moving only one of the two fingers is a pinch too: the gap then changes twice as fast as the middle
             if (spread > 20 && spread > travel * 1.5) {

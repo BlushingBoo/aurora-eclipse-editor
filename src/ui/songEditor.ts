@@ -11,6 +11,7 @@ import { TimingPlayer } from '../timing/player'
 import { clock, Grip, parseClock, Scene, SongView } from '../timing/songView'
 import type { App } from './app'
 import { ask as confirmAsk, button, entry, h, icon, iconButton, toast } from './dom'
+import { Press, watchPresses } from './fingers'
 import { field, select, text, withSign } from './panels'
 import { readNumber } from './parse'
 
@@ -577,7 +578,7 @@ export class SongEditor {
         let grip: Grip | undefined
         let base: Step | undefined
         let pinch: { gap: number; scale: number; time: number } | undefined
-        const point = (e: PointerEvent | WheelEvent) => {
+        const point = (e: Press | WheelEvent) => {
             const r = c.getBoundingClientRect()
             return { x: e.clientX - r.left, y: e.clientY - r.top }
         }
@@ -590,11 +591,9 @@ export class SongEditor {
         c.oncontextmenu = (e) => e.preventDefault()
         // Keeps Chrome from moving touches near the edge to a button next door
         c.onclick = () => {}
-        c.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
-        c.onpointerdown = (e) => {
+        const down = (e: Press) => {
             if (e.button) return
             ;(document.activeElement as HTMLElement | null)?.blur?.()
-            c.setPointerCapture(e.pointerId)
             const p = point(e)
             this.fingers.set(e.pointerId, p)
             if (this.fingers.size === 2) {
@@ -617,7 +616,7 @@ export class SongEditor {
             }
             this.dirty = true
         }
-        c.onpointermove = (e) => {
+        const move = (e: Press) => {
             const p = point(e)
             if (!this.fingers.has(e.pointerId)) {
                 const g = this.view.hit(this.scene(), p.x, p.y, false)
@@ -646,7 +645,7 @@ export class SongEditor {
                 this.setCut(grip.index ? this.cut[0] : Math.min(v, this.cut[1] - 1), grip.index ? v : this.cut[1])
             } else if (base) this.preview(this.dragged(base.draft, grip, time, reach))
         }
-        const up = (e: PointerEvent, cancelled = false) => {
+        const up = (e: Press, cancelled: boolean) => {
             if (!this.fingers.delete(e.pointerId)) return
             if (pinch) {
                 if (!this.fingers.size) pinch = undefined
@@ -671,8 +670,7 @@ export class SongEditor {
             }
             this.dirty = true
         }
-        c.onpointerup = (e) => up(e)
-        c.onpointercancel = (e) => up(e, true)
+        watchPresses(c, { down, move, up })
         c.addEventListener('wheel', (e) => {
             e.preventDefault()
             const delta = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 24 : 1)

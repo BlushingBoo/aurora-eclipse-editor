@@ -498,7 +498,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('timeline_noteskin'), select(NOTESKINS.map((n) => [n, n] as const), settings.noteskin, setting('noteskin'))),
                 field(t('notes_height'), slider(settings.noteSize, 0.6, 1.8, 0.05, setting('noteSize'))),
                 field(t('web_lane_extension'), number(settings.laneExtension, (v) => setting('laneExtension')(Math.round(v)), { min: 2, max: 12, step: 1 })),
-                field(t('web_gutter'), select([['left', t('left')], ['right', t('right')], ['both', t('web_both')]] as const, settings.gutter, (v) => (setting('gutter')(v), app.layout()))),
+                field(t('web_gutter'), select([['left', t('left')], ['right', t('right')], ['both', t('web_both')]] as const, settings.gutters, (v) => (setting('gutters')(v), app.layout()))),
                 check(t('draw_waveform'), settings.waveform, setting('waveform')),
                 check(t('web_simlines'), settings.simlines, setting('simlines')),
                 check(t('show_step_outlines'), settings.stepOutlines, setting('stepOutlines')),

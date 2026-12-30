@@ -85,14 +85,14 @@ export class TimelineView {
     /** Strip beside the lanes that the ruler lines reach into, as wide as a lane. */
     get gutter() {
         const lane = settings.sublanes ? 2 : 1
-        const sides = settings.gutter === 'both' ? 2 : 1
+        const sides = settings.gutters === 'both' ? 2 : 1
         return Math.round(Math.max(26, (this.width * lane) / (this.columns + lane * sides)))
     }
     get left() {
-        return settings.gutter === 'right' ? 0 : this.gutter
+        return settings.gutters === 'right' ? 0 : this.gutter
     }
     get right() {
-        return this.width - (settings.gutter === 'left' ? 0 : this.gutter)
+        return this.width - (settings.gutters === 'left' ? 0 : this.gutter)
     }
     get center() {
         return (this.left + this.right) / 2
@@ -130,11 +130,15 @@ export class TimelineView {
     }
     /** Whether a point is on a gutter, where a drag scrolls and a tap moves the cursor. */
     inGutter(x: number) {
-        return x < this.left || x > this.right
+        return this.gutterSide(x) !== 0
+    }
+    /** -1 on the left gutter, 1 on the right one. */
+    gutterSide(x: number) {
+        return x < this.left ? -1 : x > this.right ? 1 : 0
     }
     /** Whether a point is on the arrow of the cursor. */
     onHandle(x: number, y: number, touch: boolean) {
-        const out = settings.gutter === 'left' ? this.left - x : x - this.right
+        const out = settings.gutters === 'left' ? this.left - x : x - this.right
         return out > -4 && out < (touch ? 40 : 24) && Math.abs(y - this.handleY) < (touch ? 20 : 11)
     }
     /**
@@ -685,7 +689,7 @@ export class TimelineView {
         const way = Math.sign(Math.round(y - h))
         const w = Math.min(18, this.gutter - 4)
         // From the lanes outwards
-        const [edge, out] = settings.gutter === 'left' ? [left, -1] : [right, 1]
+        const [edge, out] = settings.gutters === 'left' ? [left, -1] : [right, 1]
         ctx.fillStyle = '#ff5d5d'
         ctx.globalAlpha = way ? 0.75 : 1
         ctx.beginPath()

@@ -140,6 +140,10 @@ export class App {
         document.addEventListener('visibilitychange', () => document.hidden && void this.persist())
         // Safari still zooms the page on a pinch unless its own event is refused
         document.addEventListener('gesturestart', (e) => e.preventDefault())
+        // So does Firefox where it is told to allow zooming on all websites
+        document.addEventListener('touchmove', (e) => {
+            if (e.touches.length > 1 && e.cancelable) e.preventDefault()
+        }, { passive: false })
         addEventListener('dragover', (e) => e.preventDefault())
         addEventListener('drop', (e) => {
             e.preventDefault()
