@@ -322,10 +322,11 @@ export class App {
             rows: () => {
                 const all = this.actions()
                 const pick = (...ids: string[]) => ids.map((id) => all.find((a) => a.id === id)!).map((a) => ({ id: a.id, label: a.label, text: a.text ?? '', disabled: a.enabled === false }))
+                // Fans on the right run from right to left
                 return [
-                    pick('undo', 'redo', 'copy', 'paste'),
-                    pick('cut', 'duplicate', 'flip', 'mirror'),
-                    pick('flip_paste', 'flip_duplicate', 'clamp', 'spread', 'align', 'quantize', 'estimate'),
+                    pick('cut', 'copy', 'paste', 'duplicate').reverse(),
+                    pick('clamp', 'spread', 'mirror', 'flip', 'flip_paste', 'flip_duplicate').reverse(),
+                    pick('estimate', 'quantize', 'align', 'undo', 'redo', 'history').reverse(),
                 ]
             },
             side: 'right',
@@ -735,6 +736,7 @@ export class App {
             { id: 'group', label: t('group'), keys: 'Ctrl+G', text: '[ ]', enabled: any, run: () => editor.group() || toast(t('web_group_hint')) },
             { id: 'ungroup', label: t('ungroup'), keys: 'Ctrl+Shift+G', text: '] [', enabled: editor.selected.some((o) => isGrouped(o) && o.sub), run: () => editor.ungroup() },
             { id: 'estimate', label: t('web_estimate'), text: '♩=', run: () => this.openPanel('bpm') },
+            { id: 'history', label: t('copy_history'), text: '⧉…', run: () => this.openPanel('history') },
             { id: 'delete', label: t('delete'), keys: 'Del', enabled: editor.sel.size > 0, run: () => editor.remove() },
         ]
     }

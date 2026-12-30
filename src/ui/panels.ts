@@ -1,6 +1,6 @@
 import { readNumber } from './parse'
 import { colorField } from './color'
-import { clipRange } from '../editor/clip'
+import { Clip, clipRange } from '../editor/clip'
 import { item, num } from '../model/entities'
 import { checks, stats, suggestedLife } from '../model/stats'
 import { Bpm, Hider, isGrouped, Note, Obj, ofKind, SpeedChange, TimeSig, TimeSkip, Waypoint } from '../model/types'
@@ -17,7 +17,7 @@ import { sonolusPanel } from './sonolusPanel'
 
 export type PanelId =
     | 'menu' | 'chart' | 'properties' | 'layers' | 'moveLayer' | 'waypoints' | 'presets' | 'stats' | 'comments'
-    | 'settings' | 'preview' | 'files' | 'sonolus' | 'export' | 'bpm' | 'playback'
+    | 'settings' | 'preview' | 'history' | 'files' | 'sonolus' | 'export' | 'bpm' | 'playback'
 
 export interface Panel {
     title: () => string
@@ -106,6 +106,31 @@ const jump = (app: App, tick: number, name: string, sub: string, img?: string, o
 const beatOf = (app: App, tick: number) => {
     const m = app.editor.timing.measureAt(tick)
     return `${m}:${+((tick - app.editor.timing.measureToTick(m)) / 480 + 1).toFixed(2)}`
+}
+
+const pasteClip = (app: App) => (clip: Clip) => {
+    app.editor.startPaste(false, clip)
+    if (settings.portrait) app.closePanel()
+}
+/** What was copied or cut lately, to paste again. */
+const copyHistory = (app: App) => {
+    const list = h('div', { className: 'list' })
+    const fill = async () => {
+        const clips = await library.clips()
+        list.replaceChildren(
+            ...clips.map((c) => {
+                const [from, to] = clipRange(c.clip)
+                return h('div', { className: 'item' },
+                    h('button', { type: 'button', className: 'main', onclick: () => pasteClip(app)(c.clip) }, `${c.clip.objs.length} (${from} … ${to})`),
+                    h('small', {}, new Date(c.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+                    iconButton('pin', t('web_pin'), () => void library.setClips(clips.map((x) => (x === c ? { ...x, pinned: !x.pinned } : x))).then(fill), c.pinned ? 'on' : ''),
+                    iconButton('trash', t('remove'), () => void library.setClips(clips.filter((x) => x !== c)).then(fill)))
+            }),
+            ...(clips.length ? [] : [hint(t('web_no_history'))]),
+        )
+    }
+    void fill()
+    return list
 }
 
 // ---- properties -------------------------------------------------------------
@@ -360,12 +385,7 @@ export const PANELS: Record<PanelId, Panel> = {
         title: () => t('presets'),
         body: (app) => {
             const box = h('div', { className: 'list' })
-            const history = h('div', { className: 'list' })
-            const describe = (n: number, lanes: readonly [number, number]) => `${n} (${lanes[0]} … ${lanes[1]})`
-            const paste = (clip: Parameters<typeof app.editor.startPaste>[1]) => {
-                app.editor.startPaste(false, clip)
-                if (settings.portrait) app.closePanel()
-            }
+            const paste = pasteClip(app)
             const fill = async () => {
                 const presets = await library.presets()
                 box.replaceChildren(
@@ -375,15 +395,6 @@ export const PANELS: Record<PanelId, Panel> = {
                             h('small', {}, String(p.clip.objs.length)),
                             iconButton('trash', t('remove'), () => void library.setPresets(presets.filter((x) => x !== p)).then(fill)))),
                     ...(presets.length ? [] : [hint(t('no_presets'))]),
-                )
-                const clips = await library.clips()
-                history.replaceChildren(
-                    ...clips.map((c) =>
-                        h('div', { className: 'item' },
-                            h('button', { type: 'button', className: 'main', onclick: () => paste(c.clip) }, describe(c.clip.objs.length, clipRange(c.clip))),
-                            h('small', {}, new Date(c.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
-                            iconButton('pin', t('web_pin'), () => void library.setClips(clips.map((x) => (x === c ? { ...x, pinned: !x.pinned } : x))).then(fill), c.pinned ? 'on' : ''),
-                            iconButton('trash', t('remove'), () => void library.setClips(clips.filter((x) => x !== c)).then(fill)))),
                 )
             }
             void fill()
@@ -395,9 +406,10 @@ export const PANELS: Record<PanelId, Panel> = {
                 name.value = ''
                 await fill()
             }
-            return [box, h('div', { className: 'row' }, name, button(t('create_preset'), () => void save())), heading(t('copy_history')), history]
+            return [box, h('div', { className: 'row' }, name, button(t('create_preset'), () => void save())), heading(t('copy_history')), copyHistory(app)]
         },
     },
+    history: { title: () => t('copy_history'), body: (app) => [copyHistory(app)] },
     stats: {
         title: () => t('statistics'),
         refresh: ['score'],

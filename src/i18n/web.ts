@@ -223,6 +223,7 @@ export const WEB: Record<string, Row> = {
     web_question: ['Question', 'Pregunta', '質問', '질문', 'Вопрос', 'Soru', 'Câu hỏi'],
     web_info: ['Info', 'Info', '情報', '정보', 'Заметка', 'Bilgi', 'Thông tin'],
     web_pin: ['Pin', 'Fijar', '固定', '고정', 'Закрепить', 'Sabitle', 'Ghim'],
+    web_no_history: ['Nothing copied yet', 'Aún no has copiado nada', 'まだ何もコピーしていません', '아직 복사한 것이 없습니다', 'Ещё ничего не скопировано', 'Henüz bir şey kopyalanmadı', 'Chưa sao chép gì'],
     web_save_preset: ['Save selection as preset', 'Guardar selección como preset', '選択をプリセットに保存', '선택을 프리셋으로 저장', 'Сохранить выделение как пресет', 'Seçimi hazır ayar yap', 'Lưu lựa chọn thành preset'],
     web_unsaved_new: [
         'Start a new chart? The current one stays under Open Recent.',

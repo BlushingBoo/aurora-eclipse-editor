@@ -260,11 +260,15 @@ export class Fan {
     private columnSpots(rows: unknown[][]): [number, number][] {
         const r = this.el.getBoundingClientRect()
         const sign = this.o.side === 'left' ? 1 : -1
-        const step = 66
+        // Each row of choices gets its own column, a little tighter if need be. Where even
+        // that does not fit, the columns are filled one after the other
+        const longest = Math.max(...rows.map((r) => r.length))
+        const tight = Math.min(66, (innerHeight - 16) / longest)
+        const whole = tight >= 56
+        const step = whole ? tight : 66
         const per = Math.max(3, Math.floor((innerHeight - 16) / step))
-        // A column for each row of choices where those fit, else one after the other
         const count = rows.flat().length
-        const cols = rows.length < 3 && rows.every((r) => r.length <= per) && count > per ? rows.map((r) => r.length) : Array.from({ length: Math.ceil(count / per) }, () => per)
+        const cols = whole ? rows.map((r) => r.length) : Array.from({ length: Math.ceil(count / per) }, () => per)
         return cols.flatMap((size, col) => Array.from({ length: size }, (_, row) => [col, row, size])).slice(0, count).map(([col, row, size]): [number, number] => {
             const bow = Math.sin(((row + 0.5) / size) * Math.PI) * 26
             const edge = sign > 0 ? r.right : r.left
