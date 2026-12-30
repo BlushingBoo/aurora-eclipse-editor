@@ -3,14 +3,14 @@ import { AudioEngine, soundEvents } from '../audio/engine'
 import { Timing } from '../model/tempo'
 import { Score } from '../model/types'
 import { settings } from '../store/settings'
-import { image, loaded } from '../timeline/sprites'
+import { loaded } from '../timeline/sprites'
 import { drawBackdrop } from './backdrop'
 import { PREVIEW_ASSETS, Stage } from './stage'
 import { drawStars, starsLift } from './starsIntro'
 
 export interface Intro {
     on: boolean
-    style: 'classic' | 'stars'
+    style: 'basic' | 'stars'
     title: string
     credits: string
     tier: string
@@ -30,6 +30,7 @@ export interface VideoOptions {
     to: number
     fadeOut: number
     waypoints: boolean
+    /** Without one the stage stands on the mask alone. */
     background?: HTMLImageElement | HTMLVideoElement
     videoOffset: number
     videoSync: boolean
@@ -169,7 +170,7 @@ export const exportVideo = async (o: VideoOptions, score: Score, audio: AudioEng
     const encoder = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => (failure = e) })
     encoder.configure(config)
 
-    const still = o.background ?? image('textures/preview/default_bg.jpg')
+    const still = o.background
     const frames = Math.round(total * o.fps)
     try {
         for (let i = 0; i < frames; i++) {
@@ -177,8 +178,8 @@ export const exportVideo = async (o: VideoOptions, score: Score, audio: AudioEng
             if (failure) throw failure
             const out = i / o.fps
             const t = o.from - o.delay + out - lead
-            // The Ensemble Stars slide lifts off the running stage, the classic one covers it
-            if (out < lead && !(o.intro.style === 'stars' && starsLift(o.intro, out))) drawIntro(ctx, canvas.width, canvas.height, o.intro, out)
+            // The Ensemble Stars slide lifts off the running stage, the basic one covers it
+            if (out < lead && !(o.intro.style === 'stars' && starsLift(o.intro, out))) drawIntro(ctx, canvas.width, canvas.height, o.intro, out, still)
             else {
                 let picture: typeof still | undefined = still
                 if (still instanceof HTMLVideoElement) {
@@ -189,7 +190,7 @@ export const exportVideo = async (o: VideoOptions, score: Score, audio: AudioEng
                 }
                 drawBackdrop(ctx, canvas.width, canvas.height, picture, still instanceof HTMLVideoElement)
                 stage.draw(ctx, canvas.width, canvas.height, t, { waypoints: o.waypoints, from: o.from > 0 || o.delay || lead ? o.from : undefined })
-                if (out < lead) drawIntro(ctx, canvas.width, canvas.height, o.intro, out)
+                if (out < lead) drawIntro(ctx, canvas.width, canvas.height, o.intro, out, still)
                 const left = total - out
                 if (o.fadeOut > 0 && left < o.fadeOut) {
                     ctx.fillStyle = `rgba(0,0,0,${1 - left / o.fadeOut})`
@@ -217,11 +218,11 @@ export const exportVideo = async (o: VideoOptions, score: Score, audio: AudioEng
 }
 
 /** Title card: the cover sits on the left, the level stamp hangs off its corner. */
-export const drawIntro = (ctx: CanvasRenderingContext2D, w: number, h: number, o: Intro, t: number) => {
+export const drawIntro = (ctx: CanvasRenderingContext2D, w: number, h: number, o: Intro, t: number, background?: VideoOptions['background']) => {
     if (o.style === 'stars') return drawStars(ctx, w, h, o, t)
     const px = h / 720
     const font = '"Noto Sans", "Noto Sans JP", "Noto Sans KR", system-ui, sans-serif'
-    drawBackdrop(ctx, w, h, image('textures/preview/default_bg.jpg'))
+    drawBackdrop(ctx, w, h, background)
     const fade = Math.min(1, t / 0.4, (o.seconds - t) / 0.4)
     ctx.globalAlpha = Math.max(0, fade)
     ctx.fillStyle = 'rgba(10,12,30,0.72)'

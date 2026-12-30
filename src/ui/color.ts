@@ -9,13 +9,13 @@ const format = (rgb: number[]) => '#' + rgb.map((v) => v.toString(16).padStart(2
 
 /**
  * A color as a labelled row: swatch and hex code, with red, green and blue
- * underneath once the swatch is pressed. The browsers' own pickers differ too
+ * underneath, always or once the swatch is pressed. The browsers' own pickers differ too
  * much to rely on; some offer nothing but a palette.
  */
-export const colorField = (label: string, value: string, set: (v: string) => void) => {
+export const colorField = (label: string, value: string, set: (v: string) => void, open = false) => {
     let rgb = parse(value) ?? [0, 0, 0]
     const hex = entry({ maxLength: 7, autocapitalize: 'off', aria: { label: `${label} hex` } })
-    const swatch = h('button', { type: 'button', className: 'swatch', aria: { label, expanded: 'false' } })
+    const swatch = open ? h('span', { className: 'swatch' }) : h('button', { type: 'button', className: 'swatch', aria: { label, expanded: 'false' } })
     const channels = ['R', 'G', 'B'].map((name, i) => {
         const range = h('input', { type: 'range', min: '0', max: '255', step: '1', aria: { label: `${label} ${name}` } })
         const number = entry({ inputMode: 'numeric', maxLength: 3, aria: { label: `${label} ${name}` } })
@@ -50,11 +50,14 @@ export const colorField = (label: string, value: string, set: (v: string) => voi
         set(format(rgb))
     }
     hex.onblur = () => show()
-    const panel = h('div', { className: 'channels', hidden: true }, ...channels.map((c) => c.row))
-    swatch.onclick = () => {
-        panel.hidden = !panel.hidden
-        swatch.setAttribute('aria-expanded', String(!panel.hidden))
-    }
+    const panel = h('div', { className: 'channels', hidden: !open }, ...channels.map((c) => c.row))
+    if (!open)
+        swatch.onclick = () => {
+            panel.hidden = !panel.hidden
+            swatch.setAttribute('aria-expanded', String(!panel.hidden))
+            // It may open below the edge, where nobody would notice
+            if (!panel.hidden) panel.scrollIntoView({ block: 'nearest' })
+        }
     show()
     return h('div', { className: 'field color' }, h('span', {}, label), h('div', { className: 'pick' }, swatch, hex), panel)
 }

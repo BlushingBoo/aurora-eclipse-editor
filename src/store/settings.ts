@@ -67,6 +67,8 @@ const defaults = {
     volMetronome: 0.8,
     mp3Kbps: 192,
     autosaveMinutes: 2,
+    /** How much of a full note a tick in the middle of a hold counts for the difficulty. */
+    midWeight: 0.5,
     pvSpeed: 10,
     pvNoteSize: 1,
     pvConnectorOpacity: 0.5,

@@ -11,13 +11,11 @@ test('resetting the early window leaves the rest of the note alone', () => {
     expect(note()).toEqual({ ...before, shorten: 0 })
 })
 
-test('resetting the flick or the tick leaves the rest of the note alone', () => {
+test('resetting the flick or the subtyping leaves the rest of the note alone', () => {
     const e = new Editor()
     e.placeTap(480, 1, ['flick-up', 'win-great', 'sfx-3', 'sub'])
     const note = () => [...e.score.objs.values()].find((o) => o.kind === 'note')!
     const before = note()
-    e.apply([before.id], ['tick-none'])
-    expect(note()).toEqual(before)
     e.apply([before.id], ['flick-none'])
     expect(note()).toEqual({ ...before, flick: 'none' })
     for (const step of ['hidden', 'skip'] as const) {
@@ -26,6 +24,19 @@ test('resetting the flick or the tick leaves the rest of the note alone', () => 
         e.apply([before.id], ['flick-none'])
         expect(note()).toEqual(now)
         e.apply([before.id], ['tick-none'])
-        expect(note()).toEqual({ ...now, step: 'normal' })
+        expect(note()).toEqual({ ...now, step: 'normal', invertSim: false })
+    }
+})
+
+test('the subtyping reset also covers what is special about modifiers, but not comments', () => {
+    const e = new Editor()
+    const kinds = { speed: { ease: false, add: false }, skip: { product: false, late: false }, nhider: { ease: false, mult: false } }
+    for (const [tool, plain] of Object.entries(kinds)) {
+        e.placeModifier(tool as 'speed', 480, 2, ['ease', 'type', 'mark'])
+        const [id] = e.sel
+        const before = e.score.objs.get(id)!
+        expect(before).not.toMatchObject(plain)
+        e.apply([id], ['tick-none'])
+        expect(e.score.objs.get(id)).toEqual({ ...before, ...plain })
     }
 })

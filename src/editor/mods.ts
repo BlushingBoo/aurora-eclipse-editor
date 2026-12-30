@@ -45,24 +45,26 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
 
     const exact = mod.startsWith('by') ? +mod.slice(2) : 0
     const step = exact || STEP[mod]
+    // The reset of the subtyping fan takes back everything else in it, except comments
+    const reset = mod === 'reset' || mod === 'tick-none'
     if (o.kind === 'speed') {
         if (mod === 'ease') d.patch(o, { ease: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { add: true })
-        else if (mod === 'reset') d.patch(o, { ease: false, add: false })
+        else if (reset) d.patch(o, { ease: false, add: false })
         else if (step) d.patch(o, { speed: round3(o.speed + step) })
         return
     }
     if (o.kind === 'skip') {
         if (mod === 'ease') d.patch(o, { product: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { late: true })
-        else if (mod === 'reset') d.patch(o, { product: false, late: false })
+        else if (reset) d.patch(o, { product: false, late: false })
         else if (step) d.patch(o, { skip: round3(o.skip + step) })
         return
     }
     if (o.kind === 'hider') {
         if (mod === 'ease') d.patch(o, { ease: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { mult: true })
-        else if (mod === 'reset') d.patch(o, { ease: false, mult: false })
+        else if (reset) d.patch(o, { ease: false, mult: false })
         else if (step) d.patch(o, { opacity: Math.min(100, Math.max(o.sub && !o.mult ? -100 : 0, o.opacity + Math.round(step * (exact ? 100 : 10)))) })
         return
     }
@@ -88,7 +90,7 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
             if (o.role !== 'tap') d.patch(o, { step: 'hidden', flick: 'none', sfx: 0, shorten: 0 })
             break
         case 'tick':
-            d.patch(o, { step: 'normal' })
+            d.patch(o, { step: 'normal', invertSim: false })
             break
         case 'sfx':
             // F5 puts both sounds back to the chosen defaults on desktop

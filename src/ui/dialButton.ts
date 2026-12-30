@@ -1,32 +1,39 @@
-import { t } from '../i18n'
-import { settings } from '../store/settings'
-import { h, iconButton } from './dom'
+import { h, icon, iconButton, IconName } from './dom'
 
-const [MIN, MAX] = [0.25, 8]
 const TRACK = 170
-const RANGE = Math.log(MAX / MIN)
-const toZoom = (p: number) => {
-    const zoom = MIN * Math.exp(Math.min(1, Math.max(0, p)) * RANGE)
-    // Easy to get back to
-    return Math.abs(Math.log(zoom)) < 0.05 ? 1 : zoom
+interface Dial {
+    name: string
+    icon: IconName
+    get: () => number
+    set: (v: number) => void
+    show: (v: number) => string
+    /** Where a value sits on the slider, from 0 to 1, and back. */
+    toPart: (v: number) => number
+    toValue: (part: number) => number
+    /** The next value from the minus and plus buttons. */
+    step: (v: number, way: -1 | 1) => number
 }
-const toPart = (zoom: number) => Math.log(zoom / MIN) / RANGE
 
 /**
- * Shows the zoom and changes it: press and slide sideways, or tap for a slider that
+ * Shows a value and changes it: press and slide sideways, or tap for a slider that
  * stays until something else is tapped.
  */
-export const zoomButton = (set: (zoom: number) => void) => {
+export const dialButton = (d: Dial) => {
     const label = h('span')
-    const button = h('button', { type: 'button', className: 'zoom', title: t('zoom'), aria: { expanded: 'false' } }, label)
-    const slider = h('input', { type: 'range', min: '0', max: '1', step: 'any', style: `width:${TRACK}px`, aria: { label: t('zoom') } })
+    const button = h('button', { type: 'button', className: 'dial', title: d.name, aria: { expanded: 'false' } }, icon(d.icon), label)
+    const slider = h('input', { type: 'range', min: '0', max: '1', step: 'any', style: `width:${TRACK}px`, aria: { label: d.name } })
     let popup: HTMLElement | undefined
     const refresh = () => {
-        label.textContent = Math.round(settings.zoom * 100) + '%'
-        button.setAttribute('aria-label', `${t('zoom')} ${label.textContent}`)
-        slider.value = String(toPart(settings.zoom))
+        label.textContent = d.show(d.get())
+        button.setAttribute('aria-label', `${d.name} ${label.textContent}`)
+        slider.value = String(d.toPart(d.get()))
+        slider.setAttribute('aria-valuetext', label.textContent)
     }
-    slider.oninput = () => set(toZoom(+slider.value))
+    const pick = (part: number) => {
+        const v = d.toValue(Math.min(1, Math.max(0, part)))
+        if (v !== d.get()) d.set(v)
+    }
+    slider.oninput = () => pick(+slider.value)
 
     const outside = (e: Event) => {
         if (!popup?.contains(e.target as Node) && !button.contains(e.target as Node)) close()
@@ -38,9 +45,9 @@ export const zoomButton = (set: (zoom: number) => void) => {
         close()
     }
     const open = () => {
-        popup = h('div', { className: 'zoom-popup' },
-            iconButton('minus', t('zoom') + ' −', () => set(settings.zoom / 1.1)), slider,
-            iconButton('plus', t('zoom') + ' +', () => set(settings.zoom * 1.1)))
+        popup = h('div', { className: 'dial-popup' },
+            iconButton('minus', d.name + ' −', () => d.set(d.step(d.get(), -1))), slider,
+            iconButton('plus', d.name + ' +', () => d.set(d.step(d.get(), 1))))
         document.body.append(popup)
         const [b, p] = [button.getBoundingClientRect(), popup.getBoundingClientRect()]
         popup.style.left = Math.min(innerWidth - p.width - 6, Math.max(6, b.left + b.width / 2 - p.width / 2)) + 'px'
@@ -66,7 +73,7 @@ export const zoomButton = (set: (zoom: number) => void) => {
     button.onpointerdown = (e) => {
         if (e.button || press) return
         button.setPointerCapture(e.pointerId)
-        press = { id: e.pointerId, x: e.clientX, part: toPart(settings.zoom), wasOpen: !!popup, moved: false }
+        press = { id: e.pointerId, x: e.clientX, part: d.toPart(d.get()), wasOpen: !!popup, moved: false }
         if (!popup) open()
     }
     button.onpointermove = (e) => {
@@ -74,7 +81,7 @@ export const zoomButton = (set: (zoom: number) => void) => {
         const dx = e.clientX - press.x
         if (!press.moved && Math.abs(dx) < 6) return
         press.moved = true
-        set(toZoom(press.part + dx / TRACK))
+        pick(press.part + dx / TRACK)
     }
     button.onpointerup = button.onpointercancel = (e) => {
         if (e.pointerId !== press?.id) return

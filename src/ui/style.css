@@ -99,7 +99,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .bar { grid-area: bar; background: var(--panel); padding: 4px 6px; display: grid; gap: 4px; border-top: 1px solid var(--night); min-width: 0; }
 .transport { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .transport .seek { flex: 1; min-width: 0; margin: 0 6px; }
-.transport .icon-btn { flex: none; }
+.transport > :not(.seek) { flex: none; }
 .bar .line { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
 .bar .line::-webkit-scrollbar { display: none; }
 .bar .line > * { flex: none; }
@@ -119,16 +119,21 @@ input[type='search'] { appearance: none; -webkit-appearance: none; outline-offse
 input[type='search']::-webkit-search-cancel-button { display: none; }
 .compact { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: calc(62px * var(--u)); height: calc(32px * var(--u)); padding: 0 calc(8px * var(--u)); font-size: max(11px, calc(14px * var(--u))); border: 1px solid var(--line); border-radius: 7px; background: var(--night); font-weight: 600; font-variant-numeric: tabular-nums; }
 .compact::after { content: ''; width: 5px; height: 5px; margin-top: -3px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.compact span { min-width: 4.1ch; }
 .compact:focus-within:has(:focus-visible) { outline: 2px solid var(--pick); outline-offset: 2px; }
-.zoom { min-width: calc(58px * var(--u)); height: calc(32px * var(--u)); padding: 0 calc(8px * var(--u)); font-size: max(11px, calc(14px * var(--u))); border-radius: 7px; background: var(--raised); font-weight: 600; font-variant-numeric: tabular-nums; touch-action: none; -webkit-user-select: none; user-select: none; }
-.zoom.on { background: var(--blue); color: #061026; }
-.zoom-popup { position: fixed; z-index: 45; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 12px; background: var(--panel); box-shadow: 0 4px 22px #000b; }
+.dial { display: flex; align-items: center; justify-content: center; gap: calc(5px * var(--u)); height: calc(32px * var(--u)); padding: 0 calc(8px * var(--u)); font-size: max(11px, calc(14px * var(--u))); border-radius: 7px; background: var(--raised); font-weight: 600; font-variant-numeric: tabular-nums; touch-action: none; -webkit-user-select: none; user-select: none; }
+.dial .icon { flex: none; width: calc(16px * var(--u)); height: calc(16px * var(--u)); color: var(--dim); }
+.dial.on .icon { color: inherit; }
+/* Wide enough for every value, so that the row keeps still */
+.dial span { min-width: 4.6ch; }
+.dial.on { background: var(--blue); color: #061026; }
+.dial-popup { position: fixed; z-index: 45; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 12px; background: var(--panel); box-shadow: 0 4px 22px #000b; }
 /* The real dropdown lies on top, unseen */
 .compact select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; }
 /* Few enough to share the whole width, which makes them easier to hit */
 .bottom .bar .line > * { flex: 1 0 auto; }
-.bar .line .icon-btn { background: var(--night); }
-.bar .line .icon-btn.on { background: var(--blue); }
+.bar .metro { background: var(--night); }
+.bar .metro.on { background: var(--blue); }
 .transport .time { flex: none; }
 
 .sheet { position: absolute; z-index: 20; background: var(--panel); display: flex; flex-direction: column; box-shadow: 0 0 24px #000a; }
@@ -158,7 +163,7 @@ input[type='range'] { width: 100%; accent-color: var(--blue); height: 28px; touc
 .ranged output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
-.row input { flex: 1; }
+.row input, .row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn { background: var(--raised); border-radius: 8px; padding: 8px 14px; font-weight: 600; min-height: 36px; }
 .btn:hover { background: var(--line); }
 .btn.primary { background: var(--blue); color: #061026; }

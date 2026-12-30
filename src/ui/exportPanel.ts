@@ -1,10 +1,12 @@
 import { colorField } from './color'
 import { t } from '../i18n'
+import { levelName, stats } from '../model/stats'
+import type { Score } from '../model/types'
 import { TIERS } from '../preview/starsIntro'
 import { canEncode, drawIntro, exportVideo, VideoOptions } from '../preview/video'
 import { download } from '../store/library'
 import type { App } from './app'
-import { button, h, pickFile, toast } from './dom'
+import { button, h, iconButton, pickFile, toast } from './dom'
 import { check, field, number, select, slider, text, withSign } from './panels'
 
 let options: VideoOptions | undefined
@@ -15,7 +17,7 @@ const setup = (name: string) =>
     (options ??= {
         height: 720, fps: 60, codec: 'avc', music: true, sounds: true, delay: 0, from: 0, to: 0, fadeOut: 1, waypoints: false,
         videoOffset: 0, videoSync: true,
-        intro: { on: false, style: 'classic', title: name, credits: '', tier: '', level: '', seconds: 4, accent: '#4a94ff' },
+        intro: { on: false, style: 'stars', title: name, credits: '', tier: 'Expert', level: '', seconds: 3, accent: '#4a94ff' },
     })
 /** Fills the intro slide from a downloaded level. */
 export const presetIntro = async (intro: { title: string; credits: string; level: string; cover?: Blob }) => {
@@ -37,6 +39,22 @@ export const exportPanel = (app: App): Node[] => {
     if (!o.to || o.to > app.audio.duration) o.to = +app.audio.duration.toFixed(2)
     const progress = h('progress', { max: 1, value: 0, hidden: true })
     const status = h('p', { className: 'hint' })
+    let counted: Score | undefined
+    let estimate = ''
+    const level = text(o.intro.level, (v) => (o.intro.level = v))
+    /** The slide as it will be: without a level of its own it shows the estimated one, and a dash stands for none. */
+    const intro = () => {
+        const { score, timing } = app.editor
+        if (counted !== score) {
+            counted = score
+            const s = stats(score, timing)
+            level.placeholder = estimate = s.combo ? levelName(s.difficulty) : ''
+        }
+        const own = o.intro.level.trim()
+        return { ...o.intro, level: own === '-' ? '' : own || estimate }
+    }
+    intro()
+    const background = () => o.background ?? app.pvPicture
     const credits = h('textarea', { rows: 3, value: o.intro.credits })
     credits.oninput = () => (o.intro.credits = credits.value)
 
@@ -46,12 +64,13 @@ export const exportPanel = (app: App): Node[] => {
         void (async () => {
             if (!(await canEncode(o))) return toast(t('web_video_unsupported'), true)
             app.pause()
+            await app.pvReady()
             running = new AbortController()
             start.textContent = t('cancel')
             progress.hidden = false
             const began = performance.now()
             try {
-                const blob = await exportVideo(o, app.editor.score, app.audio, (p) => {
+                const blob = await exportVideo({ ...o, intro: intro(), background: background() }, app.editor.score, app.audio, (p) => {
                     progress.value = p
                     const left = p > 0.03 ? ((performance.now() - began) / p) * (1 - p) : 0
                     status.textContent = `${Math.round(p * 100)}%` + (left ? ` (${Math.ceil(left / 1000)} s)` : '')
@@ -76,7 +95,7 @@ export const exportPanel = (app: App): Node[] => {
         let frame = 0
         const draw = () => {
             const time = still ? o.intro.seconds * 0.6 : ((performance.now() - began) / 1000) % (o.intro.seconds + 0.4)
-            drawIntro(look.getContext('2d', { alpha: false })!, look.width, look.height, o.intro, Math.min(o.intro.seconds, time))
+            drawIntro(look.getContext('2d', { alpha: false })!, look.width, look.height, intro(), Math.min(o.intro.seconds, time), background())
             frame = requestAnimationFrame(draw)
         }
         draw()
@@ -127,14 +146,15 @@ export const exportPanel = (app: App): Node[] => {
         check(t('notes_se'), o.sounds, (v) => (o.sounds = v)),
         check(t('waypoints'), o.waypoints, (v) => (o.waypoints = v)),
         h('h3', {}, t('background')),
-        field(t('background'), button(backgroundName || t('web_choose_file'), () => void chooseBackground())),
+        field(t('background'), h('div', { className: 'row', style: 'flex-wrap:nowrap' }, button(o.background ? backgroundName : t('web_bg_preview'), () => void chooseBackground(), 'grow'),
+            o.background && iconButton('close', t('web_bg_preview'), () => ((o.background = undefined), again())))),
         ...(o.background instanceof HTMLVideoElement
             ? [field(t('web_bg_offset'), withSign(number(o.videoOffset, (v) => (o.videoOffset = v)))), check(t('web_bg_sync'), o.videoSync, (v) => (o.videoSync = v))]
             : []),
         h('h3', {}, t('web_intro')),
         check(t('web_intro'), o.intro.on, (v) => ((o.intro.on = v), again())),
         ...(o.intro.on ? [look] : []),
-        field(t('web_intro_style'), select([['classic', t('web_intro_classic')], ['stars', 'Ensemble Stars']] as const, o.intro.style, (v) => {
+        field(t('web_intro_style'), select([['stars', 'Ensemble Stars'], ['basic', t('web_intro_basic')]] as const, o.intro.style, (v) => {
             o.intro.style = v
             if (v === 'stars' && (!o.intro.tier || !(TIERS as readonly string[]).includes(o.intro.tier))) o.intro.tier = 'Expert'
             again()
@@ -142,11 +162,11 @@ export const exportPanel = (app: App): Node[] => {
         field(t('title'), text(o.intro.title, (v) => (o.intro.title = v))),
         field(t('web_credits'), credits, true),
         field(t('jacket'), button(coverName || t('web_choose_file'), () => void chooseCover())),
-        field(t('web_level'), h('div', { className: 'row', style: 'flex-wrap:nowrap' }, text(o.intro.level, (v) => (o.intro.level = v), '28+'), o.intro.style === 'stars'
+        field(t('web_level'), h('div', { className: 'row', style: 'flex-wrap:nowrap' }, level, o.intro.style === 'stars'
             ? select(TIERS.map((v) => [v, v || t('none')] as const), o.intro.tier as (typeof TIERS)[number], (v) => (o.intro.tier = v))
             : text(o.intro.tier, (v) => (o.intro.tier = v), 'Expert'))),
         field(t('web_length') + ' (s)', slider(o.intro.seconds, 1, 10, 0.5, (v) => (o.intro.seconds = v))),
-        colorField(t('accent_color'), o.intro.accent, (v) => (o.intro.accent = v)),
+        colorField(t('accent_color'), o.intro.accent, (v) => (o.intro.accent = v), true),
         progress,
         status,
         start,

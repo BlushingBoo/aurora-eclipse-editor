@@ -15,14 +15,14 @@ import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
 import { IconName, ask, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
-import { PanelId, PANELS } from './panels'
+import { PanelId, PANELS, SPEEDS, times } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
 import { allowSecondFinger } from './secondFinger'
 import { picture } from './picture'
 import { fitControls, uiScale } from './scale'
 import { SongEditor } from './songEditor'
-import { zoomButton } from './zoomButton'
+import { dialButton } from './dialButton'
 import { presetIntro } from './exportPanel'
 import type { Loaded } from '../store/sonolus'
 
@@ -36,12 +36,15 @@ const FAMILIES: Mod[][] = [
     ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none', 'hidden'],
     ['win-perfect', 'win-great', 'win-good', 'win-none'],
     ['skip', 'hidden', 'tick-none'],
+    // The reset of this fan covers these as well
+    ['tick-none', 'ease'], ['tick-none', 'type'], ['tick-none', 'sim'], ['tick-none', 'sub'],
     ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
     ['big+', 'big-', 'small+', 'small-', ...STEP_MODS],
     ['mark', 'unmark'],
     ['sel-add', 'sel-toggle', 'sel-remove', 'sel-group', 'sel-group-toggle', 'delete', 'reset'],
 ]
+const DEFAULT_BG = 'textures/preview/default_bg.jpg'
 const AUDIO_TYPES = 'audio/*,.mp3,.ogg,.opus,.wav,.flac,.m4a'
 
 interface ModFan {
@@ -78,7 +81,10 @@ export class App {
     private metroBtn!: HTMLButtonElement
     private undoBtn!: HTMLButtonElement
     private redoBtn!: HTMLButtonElement
-    private zoom?: ReturnType<typeof zoomButton>
+    private zoom?: ReturnType<typeof dialButton>
+    /** Playback speed. The audio takes a moment to follow. */
+    rate = 1
+    private speed!: ReturnType<typeof dialButton>
     private seekEl!: HTMLElement
     private fillEl!: HTMLElement
     private knobEl!: HTMLElement
@@ -389,9 +395,27 @@ export class App {
         this.metroBtn = iconButton('metronome', t('metronome'), () => {
             settings.metronome = !settings.metronome
             this.audio.applyVolumes()
-        })
+        }, 'metro')
         this.timeEl = h('span', { className: 'time' })
-        this.zoom = zoomButton((zoom) => this.input.zoomTo(zoom))
+        const [low, range] = [0.25, Math.log(8 / 0.25)]
+        this.zoom = dialButton({
+            name: t('zoom'), icon: 'zoom', get: () => settings.zoom, set: (v) => this.input.zoomTo(v), show: (v) => Math.round(v * 100) + '%',
+            toPart: (v) => Math.log(v / low) / range,
+            toValue: (p) => {
+                const zoom = low * Math.exp(p * range)
+                // Easy to get back to
+                return Math.abs(Math.log(zoom)) < 0.05 ? 1 : zoom
+            },
+            step: (v, way) => v * 1.1 ** way,
+        })
+        const [slow, fast] = SPEEDS
+        const near = (v: number) => Math.min(fast, Math.max(slow, Math.round(v * 20) / 20))
+        this.speed = dialButton({
+            name: t('web_speed'), icon: 'speed', get: () => this.rate, set: (v) => this.setRate(v), show: times,
+            toPart: (v) => (v - slow) / (fast - slow),
+            toValue: (p) => near(slow + p * (fast - slow)),
+            step: (v, way) => near(v + way * 0.05),
+        })
         const division = h('select', { title: t('custom_division') }, ...[...new Set([...DIVISIONS, settings.division])].sort((a, b) => a - b).map((d) => h('option', { value: String(d), selected: d === settings.division }, '1/' + d)), h('option', { value: '0' }, t('custom').trim() + '…'))
         division.onchange = () => {
             let d = +division.value
@@ -435,7 +459,7 @@ export class App {
             h('div', { className: 'transport' }, this.timeEl, this.seekEl, this.playBtn, iconButton('stop', t('stop'), () => this.stop())),
             h('div', { className: 'line' },
                 compact(division, () => '1/' + settings.division), compact(snap, () => ({ absolute: 'ABS', relative: 'REL', individual: 'IND' })[settings.snapMode]),
-                this.zoom.el, this.metroBtn))
+                this.zoom.el))
     }
 
     private buildStage() {
@@ -496,9 +520,21 @@ export class App {
         setPortrait(portrait)
         this.root.className = bottom ? 'bottom' : 'rails'
         fitControls(bottom)
+        this.placePlayback()
         closeFans()
         this.layoutStage()
         this.resizeView()
+    }
+    /**
+     * Speed and metronome belong to playback, so they sit right of the progress. Where that
+     * leaves too little of it, as on phones held upright, they join the row below.
+     */
+    private placePlayback() {
+        const { el } = this.speed
+        const beside = innerWidth >= 600
+        if (el.isConnected && beside === (el.parentElement === this.playBtn.parentElement)) return
+        if (beside) this.seekEl.after(el, this.metroBtn)
+        else this.root.querySelector('.bar .line')!.append(el, this.metroBtn)
     }
     private resizeView() {
         this.view.resize()
@@ -582,7 +618,7 @@ export class App {
             reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', sim: 'web_simline', type: 'web_subtype', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
         }
         if (names[m]) return t(names[m]!)
-        if (m === 'flick-none' || m === 'tick-none') return `${t(m === 'flick-none' ? 'flick' : 'web_tick')}: ${t('web_reset')}`
+        if (m === 'flick-none' || m === 'tick-none') return `${t(m === 'flick-none' ? 'flick' : 'web_subtyping')}: ${t('web_reset')}`
         if (m.startsWith('by')) return m.slice(2).replace('-', '−')
         if (family === 'flick') return t('flick_' + arg)
         if (family === 'win') return arg === 'none' ? `${t('web_early')}: ${t('web_reset')}` : t(arg)
@@ -592,6 +628,7 @@ export class App {
     refreshBar() {
         if (!this.zoom) return
         this.zoom.refresh()
+        this.speed.refresh()
         this.metroBtn.classList.toggle('on', settings.metronome)
         this.stageEl.querySelector('.lock')?.classList.toggle('on', settings.pvLock)
         const total = this.audio.duration
@@ -658,7 +695,7 @@ export class App {
         if (!still || board.width !== w || board.height !== hh) {
             Object.assign(board, { width: w, height: hh })
             const b = board.getContext('2d', { alpha: false })!
-            drawBackdrop(b, w, hh, settings.pvBackground ? image(this.pvImage ?? 'textures/preview/default_bg.jpg') : undefined)
+            drawBackdrop(b, w, hh, this.pvPicture)
             Stage.drawBoard(b, w, hh)
         }
         const ctx = this.pvCanvas.getContext('2d', { alpha: false })!
@@ -928,7 +965,7 @@ export class App {
     seek(tick: number) {
         const playing = this.audio.playing || this.audio.starting
         this.editor.setCursor(tick)
-        if (playing) void this.audio.play(this.editor.timing.toSec(this.editor.cursor))
+        if (playing) void this.audio.play(this.editor.timing.toSec(this.editor.cursor), this.rate)
     }
     private seekTime(sec: number) {
         this.seek(this.editor.timing.toTick(Math.min(this.seekLength, Math.max(0, sec))))
@@ -938,7 +975,7 @@ export class App {
         this.pressTick = this.editor.cursor
         this.playBtn.replaceChildren(icon('pause'))
         if (settings.followCursor) this.view.reveal(this.pressTick)
-        void this.audio.play(this.now)
+        void this.audio.play(this.now, this.rate)
     }
     pause() {
         if (!this.audio.playing && !this.audio.starting) return
@@ -954,8 +991,10 @@ export class App {
         this.view.scrollTo(0)
     }
     setRate(rate: number) {
-        if (this.audio.playing) void this.audio.play(this.now, rate)
+        this.rate = rate
+        if (this.audio.playing || this.audio.starting) void this.audio.play(this.now, rate)
         else this.audio.rate = rate
+        this.speed.refresh()
     }
 
     // ---- files ----------------------------------------------------------------------
@@ -1123,6 +1162,13 @@ export class App {
         this.lastPreview = ''
         this.view.invalidate()
     }
+    /** What the preview shows behind the stage, if anything. */
+    get pvPicture() {
+        return settings.pvBackground ? image(this.pvImage ?? DEFAULT_BG) : undefined
+    }
+    pvReady() {
+        return loaded([this.pvImage ?? DEFAULT_BG])
+    }
     private dropBackground() {
         this.pvImage = undefined
         this.lastPreview = ''
@@ -1135,7 +1181,8 @@ export class App {
         await loaded(PREVIEW_ASSETS())
         const c = h('canvas', { width: 1920, height: 1080 })
         const ctx = c.getContext('2d')!
-        drawBackdrop(ctx, 1920, 1080, settings.pvBackground ? image(this.pvImage ?? 'textures/preview/default_bg.jpg') : undefined)
+        await this.pvReady()
+        drawBackdrop(ctx, 1920, 1080, this.pvPicture)
         new Stage(this.editor.score).draw(ctx, 1920, 1080, this.now)
         c.toBlob((b) => b && download(b, `${this.base()} ${this.timeEl.textContent!.replace(':', '.')}.png`))
     }

@@ -38,6 +38,8 @@ const ICONS = {
     merge: 'M12 4v14M7 13l5 5 5-5M5 21h14',
     check: 'M5 13l4 4L19 7',
     pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
+    zoom: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21M7.5 10.500h6M10.500 7.500v6',
+    speed: 'M5 5l7 7-7 7M13 5l7 7-7 7',
     metronome: 'M9 4h6l4 16H5zM12 15l6-9',
     full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
     unfull: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',

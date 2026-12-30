@@ -1,19 +1,31 @@
+import { settings } from '../store/settings'
 import { Timing } from './tempo'
 import { isGrouped, isModifier, Note, ofKind, Score } from './types'
 
 /** Same formula as MMW4A, which follows how Sonolus charts are rated. */
 export const difficulty = (npm: number) => (npm > 0 && Number.isFinite(npm) ? Math.max(0, -44 + 12.2 * Math.log(npm)) : 0)
 
-export const stats = (score: Score, timing: Timing) => {
+/** A level as it is written: in thirds, the middle one with a plus. */
+export const levelName = (difficulty: number) => {
+    if (difficulty < 1) return '1'
+    const hundredths = Math.round(difficulty * 100)
+    const [whole, rest] = [Math.floor(hundredths / 100), hundredths % 100]
+    return rest <= 33 ? `${whole}` : rest <= 66 ? `${whole}+` : `${whole + 1}`
+}
+
+/** `midWeight` only goes into the difficulty; the counts and notes per minute take ticks as they are. */
+export const stats = (score: Score, timing: Timing, midWeight = settings.midWeight) => {
     const notes = ofKind(score, 'note')
     const visible = notes.filter((n) => n.step !== 'hidden')
     const last = notes.reduce((m, n) => Math.max(m, n.tick), 0)
     const minutes = timing.toSec(last) / 60
     const npm = minutes ? visible.length / minutes : 0
+    const isTick = (n: Note) => n.role === 'mid' && n.flick === 'none'
+    const weigh = (list: Note[]) => list.reduce((sum, n) => sum + (isTick(n) ? midWeight : 1), 0)
     const cuts = [...new Set([0, ...ofKind(score, 'wp').map((w) => w.tick), last])].filter((t) => t <= last).sort((a, b) => a - b)
     const parts: number[] = []
     for (let i = 0; i + 1 < cuts.length; i++) {
-        const n = visible.filter((v) => v.tick >= cuts[i] && v.tick < cuts[i + 1]).length
+        const n = weigh(visible.filter((v) => v.tick >= cuts[i] && v.tick < cuts[i + 1]))
         if (n) parts.push(difficulty((n / (timing.toSec(cuts[i + 1]) - timing.toSec(cuts[i]))) * 60))
     }
     const hiders = ofKind(score, 'hider')
@@ -21,13 +33,13 @@ export const stats = (score: Score, timing: Timing) => {
         taps: notes.filter((n) => n.role === 'tap' && n.flick === 'none').length,
         flicks: notes.filter((n) => n.flick !== 'none').length,
         holds: score.holds.size,
-        steps: notes.filter((n) => n.role === 'mid' && n.step !== 'hidden' && n.flick === 'none').length,
+        steps: visible.filter(isTick).length,
         hidden: notes.length - visible.length,
         total: notes.length,
         combo: visible.length,
         npm,
         nps: npm / 60,
-        difficulty: difficulty(npm),
+        difficulty: difficulty(minutes ? weigh(visible) / minutes : 0),
         hardest: parts.length ? Math.max(...parts) : 0,
         easiest: parts.length ? Math.min(...parts) : 0,
         speeds: ofKind(score, 'speed').length,
