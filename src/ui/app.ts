@@ -19,6 +19,7 @@ import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
 import { allowSecondFinger } from './secondFinger'
+import { picture } from './picture'
 import { fitControls } from './scale'
 import { SongEditor } from './songEditor'
 import { zoomButton } from './zoomButton'
@@ -214,7 +215,6 @@ export class App {
     }
 
     private buildLeft() {
-        const img = (n: string) => h('img', { src: n, alt: '', draggable: false, decoding: 'sync' })
         const label = (s: string) => document.createTextNode(s)
         const c = (id: Mod, text: string, o: Partial<Choice> = {}): Choice => ({ id, label: text, ...o })
         const left = h('div', { className: 'dock left' })
@@ -225,7 +225,7 @@ export class App {
                 face: () => {
                     const on = mods.filter((m) => this.editor.mods.has(m))
                     const choice = on.length === 1 && rows().flat().find((x) => x.id === on[0])
-                    return choice ? (choice.img ? img(choice.img) : choice.glyph ? glyph(choice.glyph) : label(choice.text ?? choice.label)) : face()
+                    return choice ? (choice.img ? picture(choice.img) : choice.glyph ? glyph(choice.glyph) : label(choice.text ?? choice.label)) : face()
                 },
                 rows,
                 side: 'left',
@@ -241,13 +241,13 @@ export class App {
             this.modFans.push({ fan, mods })
             left.append(fan.el)
         }
-        add('web_early', () => img(tl('early_great')), () => [[
+        add('web_early', () => picture(tl('early_great')), () => [[
             c('win-perfect', t('perfect'), { img: tl('early_perfect') }),
             c('win-great', t('great'), { img: tl('early_great'), color: '#ff4d88' }),
             c('win-good', t('good'), { img: tl('early_good'), color: '#e0a010' }),
             c('win-none', t('web_reset'), { glyph: 'win-none' }),
         ]], ['win-perfect', 'win-great', 'win-good', 'win-none'])
-        add('flick', () => img(skin('timeline_flick_up')), () => [[
+        add('flick', () => picture(skin('timeline_flick_up')), () => [[
             c('flick-up', t('up'), { img: skin('timeline_flick_up'), color: '#ff5fd0' }),
             c('flick-left', t('left'), { img: skin('timeline_flick_left'), color: '#ff4040' }),
             c('flick-down', t('down'), { img: skin('timeline_flick_down'), color: '#9a4dff' }),
@@ -256,7 +256,7 @@ export class App {
         ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none'], { cross: true })
         const hidden = () => c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' })
         const skip = () => c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' })
-        add('web_subtyping', () => img(skin('timeline_hold_step_normal')), () => [
+        add('web_subtyping', () => picture(skin('timeline_hold_step_normal')), () => [
             [
                 // In portrait the arc starts beneath the button, and the first two trade places
                 ...(this.root.className === 'bottom' ? [skip(), hidden()] : [hidden(), skip()]),
@@ -274,7 +274,7 @@ export class App {
                 color: kind === 'conn' ? '#53d06a' : '#dfe6ff',
             }))
         const all: Mod[] = ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4']
-        add('web_sfx', () => img(tl('SFX_Alt2')), () => [
+        add('web_sfx', () => picture(tl('SFX_Alt2')), () => [
             sounds('sfx'),
             // The last one is MMW4A's F5: it puts the default sounds back, of connectors too
             [...sounds('conn'), { id: 'defaults', label: t('web_edit_defaults'), glyph: 'sfx-edit' }, c('sfx-0', t('web_reset'), { glyph: 'sfx-0' })],
@@ -294,7 +294,7 @@ export class App {
             },
             used: () => this.editor.selectUsed,
         })
-        add('web_values', () => img(skin('speed_change_positive')), () => [
+        add('web_values', () => picture(skin('speed_change_positive')), () => [
             // Every step has its plus right behind its minus, the finest ones first
             AMOUNTS.map((a) => c(`by-${a}`, `−${a}`, { text: '−' + String(a).replace('0.', '.') })),
             AMOUNTS.map((a) => c(`by+${a}`, `+${a}`, { text: '+' + String(a).replace('0.', '.') })),
@@ -318,7 +318,7 @@ export class App {
             label: () => this.toolName(this.editor.tool),
             face: () => {
                 const a = art(this.editor.tool)
-                return a.img ? h('img', { src: a.img, alt: '', draggable: false, decoding: 'sync' }) : glyph(a.glyph!)
+                return a.img ? picture(a.img) : glyph(a.glyph!)
             },
             rows: () => tools.map((row) => row.map((x) => ({ id: x, label: this.toolName(x), ...art(x) }))),
             side: 'right',

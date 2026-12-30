@@ -1,5 +1,6 @@
 import { glyph, GlyphName } from './glyphs'
 import { h } from './dom'
+import { keepPicture, picture } from './picture'
 import { uiScale } from './scale'
 
 export interface Choice {
@@ -53,16 +54,6 @@ const fitScreen = () => {
     ;[ORB, GAP, FIRST, REACH, CROSS, CORNER] = [50, 60, 84, 40, 58, 64].map((v) => v * UNIT)
 }
 
-/** Pictures stay loaded, so a fan never opens with empty orbs. */
-const kept = new Map<string, HTMLImageElement>()
-const keep = (src: string) => {
-    if (kept.has(src)) return
-    const i = new Image()
-    i.src = src
-    kept.set(src, i)
-    void i.decode().catch(() => kept.delete(src))
-}
-
 let openFan: Fan | undefined
 export const closeFans = () => openFan?.close()
 
@@ -107,7 +98,7 @@ export class Fan {
         })
     }
     preload() {
-        for (const c of this.o.rows().flat()) if (c?.img) keep(c.img)
+        for (const c of this.o.rows().flat()) if (c?.img) keepPicture(c.img)
     }
     refresh() {
         this.el.replaceChildren(h('span', { className: 'face' }, this.o.face()), h('span', { className: 'cap' }, this.o.label()))
@@ -248,7 +239,7 @@ export class Fan {
         const el = h(
             'button',
             { type: 'button', className: 'orb', disabled: !!choice.disabled, style: `left:${x}px;top:${y}px;${choice.color ? `--orb:${choice.color}` : ''}` },
-            h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false, decoding: 'sync' }) : choice.glyph ? glyph(choice.glyph) : (choice.text ?? '')),
+            h('span', { className: 'ball' }, choice.img ? picture(choice.img) : choice.glyph ? glyph(choice.glyph) : (choice.text ?? '')),
             h('span', { className: 'cap' }, choice.label),
         )
         this.layer!.append(el)

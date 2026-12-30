@@ -10,6 +10,7 @@ import { library } from '../store/library'
 import { defaultColors, resetModifiers, Settings, settings } from '../store/settings'
 import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
+import { picture } from './picture'
 import { ask, button, entry, h, iconButton, pickFile, toast } from './dom'
 import { exportPanel } from './exportPanel'
 import { openSfxDefaults } from './sfxDefaults'
@@ -99,7 +100,7 @@ const jump = (app: App, tick: number, name: string, sub: string, img?: string, o
     h(
         'button',
         { type: 'button', className: 'item', onclick: () => (app.seek(tick), app.view.reveal(tick), onclick?.()) },
-        img ? h('img', { src: RES + img, alt: '' }) : false,
+        img ? picture(RES + img) : false,
         h('span', { className: 'main', style: 'line-height:36px' }, name),
         h('small', {}, sub),
     )
