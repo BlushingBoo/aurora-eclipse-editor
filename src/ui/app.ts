@@ -19,6 +19,7 @@ import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
 import { allowSecondFinger } from './secondFinger'
 import { SongEditor } from './songEditor'
+import { zoomButton } from './zoomButton'
 import { presetIntro } from './exportPanel'
 import type { Loaded } from '../store/sonolus'
 
@@ -73,7 +74,7 @@ export class App {
     private metroBtn!: HTMLButtonElement
     private undoBtn!: HTMLButtonElement
     private redoBtn!: HTMLButtonElement
-    private zoomEl!: HTMLElement
+    private zoom?: ReturnType<typeof zoomButton>
     private seekEl!: HTMLElement
     private sheet?: { id: PanelId; el: HTMLElement; body: HTMLElement }
     private onClose: (() => void)[] = []
@@ -357,7 +358,7 @@ export class App {
             this.audio.applyVolumes()
         })
         this.timeEl = h('span', { className: 'time' })
-        this.zoomEl = h('span')
+        this.zoom = zoomButton((zoom) => this.input.zoomTo(zoom))
         const division = h('select', { title: t('custom_division') }, ...[...new Set([...DIVISIONS, settings.division])].sort((a, b) => a - b).map((d) => h('option', { value: String(d), selected: d === settings.division }, '1/' + d)), h('option', { value: '0' }, t('custom').trim() + '…'))
         division.onchange = () => {
             let d = +division.value
@@ -393,13 +394,10 @@ export class App {
         this.seekEl.addEventListener('click', () => {})
         this.seekEl.onpointerup = this.seekEl.onpointercancel = () => (this.seekEl.onpointermove = null)
         return h('div', { className: 'bar' },
-            h('div', { className: 'transport' }, this.seekEl, this.playBtn, iconButton('stop', t('stop'), () => this.stop())),
+            h('div', { className: 'transport' }, this.timeEl, this.seekEl, this.playBtn, iconButton('stop', t('stop'), () => this.stop())),
             h('div', { className: 'line' },
-                this.timeEl, compact(division, () => '1/' + settings.division), compact(snap, () => ({ absolute: 'ABS', relative: 'REL', individual: 'IND' })[settings.snapMode]),
-                h('div', { className: 'group' },
-                    iconButton('minus', t('zoom') + ' −', () => this.input.zoomTo(settings.zoom / 1.25)), this.zoomEl,
-                    iconButton('plus', t('zoom') + ' +', () => this.input.zoomTo(settings.zoom * 1.25))),
-                this.metroBtn))
+                compact(division, () => '1/' + settings.division), compact(snap, () => ({ absolute: 'ABS', relative: 'REL', individual: 'IND' })[settings.snapMode]),
+                this.zoom.el, this.metroBtn))
     }
 
     private buildStage() {
@@ -546,8 +544,8 @@ export class App {
         return ({ 'big+': '+1', 'big-': '−1', 'small+': '+0.1', 'small-': '−0.1' } as Record<string, string>)[m]
     }
     refreshBar() {
-        if (!this.zoomEl) return
-        this.zoomEl.textContent = Math.round(settings.zoom * 100) + '%'
+        if (!this.zoom) return
+        this.zoom.refresh()
         this.metroBtn.classList.toggle('on', settings.metronome)
         this.stageEl.querySelector('.lock')?.classList.toggle('on', settings.pvLock)
         const total = this.audio.duration
