@@ -9,7 +9,7 @@ import { isGrouped, newScore, ofKind } from '../model/types'
 import { drawBackdrop } from '../preview/backdrop'
 import { PREVIEW_ASSETS, forgetTints, Stage } from '../preview/stage'
 import { download, library, SavedFile, Session } from '../store/library'
-import { onSettings, setPortrait, settings } from '../store/settings'
+import { borrowLook, defaultLook, onSettings, returnLook, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
@@ -1018,6 +1018,7 @@ export class App {
             toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
             return false
         }
+        if (returnLook()) this.dropBackground()
         // The file does not name its song, but this browser may know it
         const known = song ?? (await library.recent()).find((r) => r.name === this.editor.fileName)
         this.session = { name: this.editor.fileName, time: 0, chart: f, dirty: false, cursor: 0, musicId: known?.musicId, musicName: known?.musicName }
@@ -1038,8 +1039,7 @@ export class App {
         await presetIntro({ title: info.title, credits: [info.artists, info.author && `Chart: ${info.author}`].filter(Boolean).join('\n'), level: info.rating, cover })
         if (!background) return
         this.setBackground('preview', background.image)
-        if (background.blur !== undefined) settings.pvBlur = background.blur
-        if (background.mask) [settings.pvMask, settings.pvMaskAlpha] = [background.mask.color, background.mask.alpha]
+        borrowLook(background.blur, background.mask)
     }
     openSaved(f: SavedFile) {
         return this.loadChart(f.chart, f.name, f)
@@ -1099,10 +1099,20 @@ export class App {
     }
     setBackground(where: 'preview' | 'timeline', f: Blob) {
         const url = URL.createObjectURL(f)
-        if (where === 'preview') this.pvImage = url
-        else this.view.backgroundUrl = url
+        if (where === 'preview') {
+            returnLook()
+            this.pvImage = url
+        } else this.view.backgroundUrl = url
         this.lastPreview = ''
         this.view.invalidate()
+    }
+    private dropBackground() {
+        this.pvImage = undefined
+        this.lastPreview = ''
+    }
+    resetBackground() {
+        defaultLook()
+        this.dropBackground()
     }
     async screenshot() {
         await loaded(PREVIEW_ASSETS())

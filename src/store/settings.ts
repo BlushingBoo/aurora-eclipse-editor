@@ -76,6 +76,8 @@ const defaults = {
     pvBlur: 0.2,
     pvMask: '#000000',
     pvMaskAlpha: 0.31,
+    /** The user's own blur and mask, while those of an opened level stand in for them. */
+    pvOwn: null as null | { blur: number; mask: string; alpha: number },
     pvParticleSize: 1,
     pvBallSize: 1,
     pvSpray: 1,
@@ -147,6 +149,23 @@ export const setPortrait = (v: boolean) => {
 }
 export const onSettings = (fn: () => void) => void listeners.add(fn)
 export const defaultColors = defaults.colors
+/** A level's picture comes with its own blur and mask, which must not outlive it. */
+export const borrowLook = (blur?: number, mask?: { color: string; alpha: number }) => {
+    settings.pvOwn ??= { blur: settings.pvBlur, mask: settings.pvMask, alpha: settings.pvMaskAlpha }
+    if (blur !== undefined) settings.pvBlur = blur
+    if (mask) [settings.pvMask, settings.pvMaskAlpha] = [mask.color, mask.alpha]
+}
+export const returnLook = () => {
+    const own = settings.pvOwn
+    if (!own) return false
+    ;[settings.pvBlur, settings.pvMask, settings.pvMaskAlpha, settings.pvOwn] = [own.blur, own.mask, own.alpha, null]
+    return true
+}
+export const defaultLook = () => {
+    ;[settings.pvBlur, settings.pvMask, settings.pvMaskAlpha, settings.pvOwn] = [defaults.pvBlur, defaults.pvMask, defaults.pvMaskAlpha, null]
+}
+// The picture itself is gone after a reload
+returnLook()
 export const resetModifiers = () => {
     for (const k of ['modLasts', 'modApplies', 'modSticks'] as const) (settings as Record<typeof k, string>)[k] = defaults[k]
 }

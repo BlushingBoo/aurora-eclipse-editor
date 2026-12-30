@@ -484,6 +484,7 @@ export const PANELS: Record<PanelId, Panel> = {
             field(t('web_blur'), slider(settings.pvBlur, 0, 1, 0.05, setting('pvBlur'), percent)),
             colorField(t('web_mask'), settings.pvMask, setting('pvMask')),
             field(t('opacity'), slider(settings.pvMaskAlpha, 0, 1, 0.05, setting('pvMaskAlpha'), percent)),
+            button(t('web_reset_background'), () => (app.resetBackground(), app.openPanel('preview'))),
             heading(t('web_particles')),
             field(t('web_particles'), slider(settings.pvParticleSize, 0.25, 2, 0.05, setting('pvParticleSize'))),
             field(t('web_balls'), slider(settings.pvBallSize, 0.25, 2, 0.05, setting('pvBallSize'))),

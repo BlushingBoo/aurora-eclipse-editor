@@ -21,6 +21,7 @@ export const WEB: Record<string, Row> = {
     web_change_layer: ['Change layer', 'Cambiar capa', 'レイヤー変更', '레이어 변경', 'Сменить слой', 'Katmanı değiştir', 'Đổi lớp'],
     web_hold_group: ['Hold / group', 'Hold / grupo', 'ホールド・グループ', '홀드/그룹', 'Холд / группа', 'Hold / grup', 'Hold / nhóm'],
     web_hold_group_toggle: ['± Hold / group', '± Hold / grupo', '± ホールド・グループ', '± 홀드/그룹', '± Холд / группа', '± Hold / grup', '± Hold / nhóm'],
+    web_reset_background: ['Default background', 'Fondo predeterminado', '既定の背景', '기본 배경', 'Стандартный фон', 'Varsayılan arka plan', 'Nền mặc định'],
     web_reset: ['Reset', 'Restablecer', 'リセット', '초기화', 'Сброс', 'Sıfırla', 'Đặt lại'],
     web_ease: ['Ease / current', 'Suavizado / actual', '補間・現在速度', '보간/현재 속도', 'Плавно / текущая', 'Geçiş / şimdiki', 'Nội suy / hiện tại'],
     web_subtyping: ['Subtyping', 'Subtipos', 'サブタイプ', '하위 유형', 'Подтипы', 'Alt tür', 'Loại phụ'],
