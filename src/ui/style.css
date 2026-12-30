@@ -44,7 +44,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .mid { grid-area: mid; position: relative; overflow: hidden; background: #000; }
 .mid canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .status { position: absolute; left: 6px; top: 6px; right: 6px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; font-size: 12px; font-weight: 600; }
-/* The map of a three-finger scroll needs the whole field */
+/* The map shown while several fingers scroll needs the whole field */
 .mapped ~ .status { visibility: hidden; }
 .status span { background: #11132ad9; border-radius: 5px; padding: 2px 7px; max-width: 45vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .armed { background: var(--pick); color: #2a2400; }
@@ -83,6 +83,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 @keyframes orb { from { opacity: 0; transform: scale(0.6); } }
 
 .bar { grid-area: bar; background: var(--panel); padding: 4px 6px; display: grid; gap: 4px; border-top: 1px solid var(--night); min-width: 0; }
+.transport { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.transport .seek { flex: 1; min-width: 0; margin: 0 6px; }
+.transport .icon-btn { flex: none; }
 .bar .line { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
 .bar .line::-webkit-scrollbar { display: none; }
 .bar .line > * { flex: none; }
@@ -91,7 +94,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .time { font-variant-numeric: tabular-nums; min-width: 66px; text-align: center; font-weight: 600; }
 .seek { position: relative; height: 22px; touch-action: none; cursor: pointer; }
 /* A finger may land well above or a little below the bar */
-@media (any-pointer: coarse) { .seek { height: 28px; margin-top: 2px; } .seek::before { content: ''; position: absolute; inset: -14px -6px -4px; } }
+@media (any-pointer: coarse) { .seek { height: 34px; } .seek::before { content: ''; position: absolute; inset: -12px -8px -2px; } }
 .seek .track { position: absolute; inset: calc(50% - 2px) 0; border-radius: 3px; background: var(--raised); overflow: hidden; }
 .seek .fill { height: 100%; background: var(--blue); }
 .seek i { position: absolute; top: calc(50% - 7px); height: 14px; width: 2px; background: #e8c95a; pointer-events: none; }
@@ -221,6 +224,6 @@ a.btn { color: inherit; text-decoration: none; text-align: center; }
 .stage.float .size { display: block; position: absolute; right: 0; bottom: 0; width: 34px; height: 30px; pointer-events: auto; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 55%, #ffffffb0 56%, #ffffffb0 64%, transparent 65%); }
 .stage.float .tools { display: none; }
 .stage .grab, .stage .size { display: none; }
-@media (max-height: 430px) { #app.rails { grid-template-rows: 36px minmax(0, 1fr) auto; } .rails .dock { grid-auto-rows: minmax(34px, 1fr); align-content: stretch; } .rails .fan-btn .cap { display: none; } .bar .seek { display: none; } .icon-btn { height: 32px; } }
+@media (max-height: 430px) { #app.rails { grid-template-rows: 36px minmax(0, 1fr) auto; } .rails .dock { grid-auto-rows: minmax(34px, 1fr); align-content: stretch; } .rails .fan-btn .cap { display: none; } .bar { display: flex; } .bar .line { flex: 1; min-width: 0; } .transport { order: 1; } .bar .seek { display: none; } .icon-btn { height: 32px; } }
 @media (prefers-reduced-motion: reduce) { .orb { animation: none; } }
 .off { opacity: 0.3; pointer-events: none; }

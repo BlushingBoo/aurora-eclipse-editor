@@ -191,6 +191,8 @@ export const WEB: Record<string, Row> = {
     web_sublanes: ['Half lanes', 'Medios carriles', 'サブレーン', '서브레인', 'Полулинии', 'Yarım şeritler', 'Làn phụ'],
     web_on: ['On', 'Sí', 'オン', '켬', 'Вкл.', 'Açık', 'Bật'],
     web_off: ['Off', 'No', 'オフ', '끔', 'Выкл.', 'Kapalı', 'Tắt'],
+    web_gutter: ['Scroll strip', 'Franja de desplazamiento', 'スクロール帯', '스크롤 띠', 'Полоса прокрутки', 'Kaydırma şeridi', 'Dải cuộn'],
+    web_both: ['Both', 'Ambos', '両方', '양쪽', 'Обе', 'İkisi', 'Cả hai'],
     web_layout: ['Controls', 'Controles', '操作パネル', '조작 버튼', 'Кнопки', 'Kontroller', 'Nút điều khiển'],
     web_layout_rails: ['At the sides', 'A los lados', '左右', '양옆', 'По бокам', 'Yanlarda', 'Hai bên'],
     web_layout_bottom: ['At the bottom', 'Abajo', '下', '아래', 'Внизу', 'Altta', 'Phía dưới'],

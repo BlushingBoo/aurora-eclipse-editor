@@ -22,6 +22,8 @@ const defaults = {
     snapMode: 'absolute' as SnapMode,
     zoom: 1,
     laneExtension: 2,
+    /** Where the strip beside the lanes is that scrolls and holds the cursor's arrow. */
+    gutter: 'right' as 'left' | 'right' | 'both',
     density: 30,
     /** Whether half lanes are drawn. Unset follows the screen: off in portrait. */
     sublanesChoice: 'auto' as 'auto' | 'on' | 'off',

@@ -17,6 +17,7 @@ import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
+import { allowSecondFinger } from './secondFinger'
 import { SongEditor } from './songEditor'
 import { presetIntro } from './exportPanel'
 import type { Loaded } from '../store/sonolus'
@@ -177,7 +178,10 @@ export class App {
         this.stageEl = this.buildStage()
         this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.pasteBar, this.stageEl)
 
-        this.root.replaceChildren(top, this.buildLeft(), this.mid, this.buildRight(), this.buildBar())
+        const bar = this.buildBar()
+        allowSecondFinger(top)
+        allowSecondFinger(bar)
+        this.root.replaceChildren(top, this.buildLeft(), this.mid, this.buildRight(), bar)
         this.loadFans()
         this.layout()
         this.show(this.showing)
@@ -371,9 +375,9 @@ export class App {
         this.seekEl.addEventListener('click', () => {})
         this.seekEl.onpointerup = this.seekEl.onpointercancel = () => (this.seekEl.onpointermove = null)
         return h('div', { className: 'bar' },
-            this.seekEl,
+            h('div', { className: 'transport' }, this.seekEl, this.playBtn, iconButton('stop', t('stop'), () => this.stop())),
             h('div', { className: 'line' },
-                this.playBtn, iconButton('stop', t('stop'), () => this.stop()), this.timeEl, division, snap,
+                this.timeEl, division, snap,
                 h('div', { className: 'group' },
                     iconButton('minus', t('zoom') + ' −', () => this.input.zoomTo(settings.zoom / 1.25)), this.zoomEl,
                     iconButton('plus', t('zoom') + ' +', () => this.input.zoomTo(settings.zoom * 1.25))),

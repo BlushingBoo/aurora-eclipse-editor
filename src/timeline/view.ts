@@ -53,7 +53,7 @@ export class TimelineView {
     moving = false
     /** A gutter is being dragged. */
     scrolling = false
-    /** Three fingers are racing through the chart, up to this tick. */
+    /** Several fingers are racing through the chart, up to this tick. */
     map?: { end: number }
 
     private rows: Obj[] = []
@@ -79,15 +79,17 @@ export class TimelineView {
         this.canvas.height = Math.round(this.height * dpr)
         this.invalidate()
     }
-    /** Strip on both sides of the lanes that the ruler lines reach into. */
+    /** Strip beside the lanes that the ruler lines reach into, as wide as a lane. */
     get gutter() {
-        return Math.round(Math.min(30, Math.max(14, this.width * 0.03)))
+        const lane = settings.sublanes ? 2 : 1
+        const sides = settings.gutter === 'both' ? 2 : 1
+        return Math.round(Math.max(26, (this.width * lane) / (this.columns + lane * sides)))
     }
     get left() {
-        return this.gutter
+        return settings.gutter === 'right' ? 0 : this.gutter
     }
     get right() {
-        return this.width - this.gutter
+        return this.width - (settings.gutter === 'left' ? 0 : this.gutter)
     }
     get center() {
         return (this.left + this.right) / 2
@@ -123,16 +125,20 @@ export class TimelineView {
         for (let i = this.rows.length - 1; i >= 0; i--) if (this.rows[i].kind === 'note') return Math.max(song, this.rows[i].tick)
         return song
     }
-    /** Whether a point is on the gutters, which scroll like a scroll bar. They are thin, so a finger may land a little beside them. */
-    inGutter(x: number, touch: boolean) {
-        const more = touch ? 4 : 0
-        return x < this.left + more || x > this.right - more
+    /** Whether a point is on a gutter, where a drag scrolls and a tap moves the cursor. */
+    inGutter(x: number) {
+        return x < this.left || x > this.right
+    }
+    /** Whether a point is on the arrow of the cursor. */
+    onHandle(x: number, y: number, touch: boolean) {
+        const out = settings.gutter === 'left' ? this.left - x : x - this.right
+        return out > -4 && out < (touch ? 40 : 24) && Math.abs(y - this.handleY) < (touch ? 20 : 11)
     }
     /**
-     * Where the view goes when a gutter is dragged from one height to another. The
+     * Where the view goes when fingers on the map move from one height to another. The
      * top is the end of the chart and the bottom its start, wherever the drag began.
      */
-    dragScroll(from: number, y0: number, y: number, end: number, margin = 4) {
+    dragScroll(from: number, y0: number, y: number, end: number, margin: number) {
         const room = Math.max(60, y < y0 ? y0 - margin : this.height - margin - y0)
         const part = Math.min(1, Math.abs(y - y0) / room)
         return from + ((y < y0 ? Math.max(end, from) : this.lowest) - from) * part
@@ -142,8 +148,11 @@ export class TimelineView {
     }
     /** Width of the smallest column on screen: a lane, or half of one. */
     get column() {
+        return (this.right - this.left) / this.columns
+    }
+    private get columns() {
         const span = this.editor.maxLane * 2
-        return (this.right - this.left) / (settings.sublanes ? span * 2 + 1 : span + 1)
+        return settings.sublanes ? span * 2 + 1 : span + 1
     }
     /** Width between two whole lanes. */
     get laneWidth() {
@@ -423,18 +432,17 @@ export class TimelineView {
     /** A line across the lanes that goes on into the gutters, all the way unless told otherwise. */
     private line(tick: number, reach = 1) {
         const y = Math.round(this.y(tick)) + 0.5
-        this.ctx.moveTo(this.left - this.gutter * reach, y)
-        this.ctx.lineTo(this.right + this.gutter * reach, y)
+        this.ctx.moveTo(this.left * (1 - reach), y)
+        this.ctx.lineTo(this.right + (this.width - this.right) * reach, y)
     }
     /** Only the parts of a line in the gutters. */
     private rule(tick: number, reach: number) {
         const y = Math.round(this.y(tick)) + 0.5
         const { ctx, left, right } = this
-        const length = Math.round(this.gutter * reach)
-        ctx.moveTo(left - length, y)
+        ctx.moveTo(Math.round(left * (1 - reach)), y)
         ctx.lineTo(left, y)
         ctx.moveTo(right, y)
-        ctx.lineTo(right + length, y)
+        ctx.lineTo(right + Math.round((this.width - right) * reach), y)
     }
 
     private drawHold(chain: Note[], alpha: number) {
@@ -652,7 +660,7 @@ export class TimelineView {
         ctx.lineWidth = 1.5
         ctx.beginPath()
         ctx.moveTo(0, this.y(tick))
-        ctx.lineTo(this.right + this.gutter, this.y(tick))
+        ctx.lineTo(this.width, this.y(tick))
         ctx.stroke()
         ctx.globalAlpha = 1
     }
@@ -672,23 +680,25 @@ export class TimelineView {
         // The marker stays on screen, so the cursor can always be grabbed. Out of sight, it points the way
         const h = this.handleY
         const way = Math.sign(Math.round(y - h))
-        const w = Math.min(16, this.gutter - 1)
+        const w = Math.min(18, this.gutter - 4)
+        // From the lanes outwards
+        const [edge, out] = settings.gutter === 'left' ? [left, -1] : [right, 1]
         ctx.fillStyle = '#ff5d5d'
         ctx.globalAlpha = way ? 0.75 : 1
         ctx.beginPath()
         if (way) {
-            ctx.moveTo(left - w - 1, h - 6 * way)
-            ctx.lineTo(left - 1, h - 6 * way)
-            ctx.lineTo(left - 1 - w / 2, h + 7 * way)
+            ctx.moveTo(edge + (w + 2) * out, h - 7 * way)
+            ctx.lineTo(edge + 2 * out, h - 7 * way)
+            ctx.lineTo(edge + (w / 2 + 2) * out, h + 8 * way)
         } else {
-            ctx.moveTo(left - w, h - 8)
-            ctx.lineTo(left, h)
-            ctx.lineTo(left - w, h + 8)
+            ctx.moveTo(edge + w * out, h - 9)
+            ctx.lineTo(edge, h)
+            ctx.lineTo(edge + w * out, h + 9)
         }
         ctx.fill()
         ctx.globalAlpha = 1
     }
-    /** While a gutter is held, marks in both show which part of the chart is in view. */
+    /** While a gutter is held, a mark shows which part of the chart is in view. */
     private drawScrollMark() {
         if (!this.scrolling) return
         const { ctx, width, height, gutter } = this
@@ -698,8 +708,10 @@ export class TimelineView {
         const size = Math.max(28, (height * shown) / (range + shown))
         const y = (height - size) * (1 - Math.min(1, (this.scroll - from) / range))
         ctx.fillStyle = '#4a94ff'
-        for (const x of [2, width - gutter + 2]) {
-            round(ctx, x, y + 2, gutter - 4, size - 4, 4)
+        const w = Math.min(24, gutter - 6)
+        const at = [...(this.left ? [3] : []), ...(this.right < width ? [width - w - 3] : [])]
+        for (const x of at) {
+            round(ctx, x, y + 2, w, size - 4, 4)
             ctx.fill()
         }
     }

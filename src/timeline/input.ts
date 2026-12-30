@@ -21,8 +21,8 @@ type Drag =
     | { kind: 'hold'; from: Spot; mods: Mod[] }
     | { kind: 'paste'; from: Spot }
     | { kind: 'cursor' }
-    /** A gutter, which works as a scroll bar. `end` keeps its scale while it moves. */
-    | { kind: 'scroll'; from: number; end: number }
+    /** On a gutter: a tap puts the cursor there, a drag moves the chart along with the finger. */
+    | { kind: 'scroll'; y: number; moved: boolean }
     | { kind: 'done' }
 
 export interface Hooks {
@@ -40,8 +40,8 @@ const SLOP = 8
 const DOUBLE_TAP = 320
 
 /**
- * One finger (or the left button) edits, two fingers scroll time and three race
- * through the whole chart on a map. Nothing is
+ * One finger (or the left button) edits, or scrolls when it is on a gutter. Two or
+ * more race through the whole chart on a map, or zoom when they spread. Nothing is
  * committed before the finger lifts, so a second finger can still turn the
  * gesture into a scroll without leaving a note behind.
  */
@@ -53,8 +53,8 @@ export class TimelineInput {
     private drag?: Drag
     private touch = false
     private ctrl = false
-    private scrolling?: { y: number; gap: number; travel: number; mode: '' | 'scroll' | 'zoom'; zoom: number; gap0: number; anchorTick: number }
-    /** Three fingers. `shift` evens out the jump of their middle when one comes or goes. */
+    private pinch?: { y0: number; gap0: number; zooming: boolean; zoom: number; anchorTick: number }
+    /** Several fingers. `shift` evens out the jump of their middle when one comes or goes. */
     private racing?: { y0: number; y: number; shift: number; from: number; end: number }
     private velocity = 0
     private lastTap = { time: 0, id: -1 }
@@ -121,7 +121,7 @@ export class TimelineInput {
         }
         if (this.fingers.size === 2) {
             this.cancel()
-            this.beginScroll()
+            this.beginPinch()
             return
         }
         if (e.button === 1) {
@@ -151,15 +151,14 @@ export class TimelineInput {
 
     private begin(p: Finger) {
         const { editor, view } = this
-        const marker = p.x < view.left + (this.touch ? 16 : 4) && Math.abs(p.y - view.handleY) < (this.touch ? 18 : 10)
-        if (marker) {
+        if (view.onHandle(p.x, p.y, this.touch)) {
             this.drag = { kind: 'cursor' }
             return
         }
-        if (view.inGutter(p.x, this.touch)) {
-            this.drag = { kind: 'scroll', from: view.scroll, end: view.end }
-            view.scrolling = true
-            return view.invalidate()
+        if (view.inGutter(p.x)) {
+            this.drag = { kind: 'scroll', y: p.y, moved: false }
+            this.moveTime = performance.now()
+            return
         }
         if (editor.selectHeld) editor.selectUsed = true
         if (editor.pasting) {
@@ -188,7 +187,7 @@ export class TimelineInput {
         const p = this.point(e)
         if (e.pointerType === 'mouse' && !this.fingers.size) {
             this.last = p
-            const gutter = this.view.inGutter(p.x, false)
+            const gutter = this.view.inGutter(p.x)
             this.view.hover = gutter ? undefined : this.spot(p)
             const hit = !gutter && this.view.hit(p.x, p.y, false)
             this.view.canvas.style.cursor = gutter ? 'ns-resize' : hit ? 'pointer' : this.editor.activeTool === 'select' || this.editor.picking ? 'default' : 'crosshair'
@@ -199,7 +198,7 @@ export class TimelineInput {
         if (!this.fingers.has(e.pointerId)) return
         this.fingers.set(e.pointerId, p)
         if (this.racing) return this.updateRace()
-        if (this.scrolling) return this.updateScroll()
+        if (this.pinch) return this.updatePinch()
         if (e.pointerId !== this.primary) return
         this.last = p
         this.update(p)
@@ -246,7 +245,10 @@ export class TimelineInput {
                 this.previewPaste(p)
                 break
             case 'scroll':
-                view.scrollTo(view.dragScroll(drag.from, this.start.y, p.y, drag.end))
+                if (!drag.moved && !far) return
+                drag.moved = view.scrolling = true
+                this.follow(p.y - drag.y)
+                drag.y = p.y
                 break
             case 'cursor':
                 this.hooks.seek(editor.timing.snap(Math.max(0, view.tickAt(p.y)), settings.division))
@@ -263,12 +265,8 @@ export class TimelineInput {
             this.view.canvas.classList.remove('mapped')
             return this.view.invalidate()
         }
-        if (this.scrolling) {
-            if (!this.fingers.size) {
-                const fling = this.scrolling.mode === 'scroll' && performance.now() - this.moveTime < 60
-                this.scrolling = undefined
-                if (fling) this.fling()
-            }
+        if (this.pinch) {
+            if (!this.fingers.size) this.pinch = undefined
             return
         }
         if (!known || e.pointerId !== this.primary) return
@@ -328,6 +326,10 @@ export class TimelineInput {
             case 'hold':
                 if (editor.mods.size) this.hooks.modUsed()
                 return editor.placeHold(drag.from, this.spot(p), drag.mods)
+            case 'scroll':
+                if (!drag.moved) return this.seekTo(p)
+                if (this.touch && performance.now() - this.moveTime < 60) this.fling()
+                return
             case 'paste':
                 this.previewPaste(p)
                 return editor.confirmPaste(this.pasteTick, this.pasteLane)
@@ -450,48 +452,49 @@ export class TimelineInput {
 
     // ---- scrolling ------------------------------------------------------
 
-    private beginScroll() {
+    private get gap() {
         const [a, b] = [...this.fingers.values()]
-        const gap = Math.max(20, Math.abs(a.y - b.y))
-        const y = (a.y + b.y) / 2
-        this.scrolling = { y, gap, gap0: gap, travel: 0, mode: '', zoom: settings.zoom, anchorTick: this.view.tickAt(y) }
-        this.moveTime = performance.now()
+        return Math.max(20, Math.abs(a.y - b.y))
     }
-    /** Two fingers either scroll or zoom, decided once per gesture so they never mix. */
-    private updateScroll() {
-        const s = this.scrolling!
+    private beginPinch() {
+        const y = this.middle
+        this.pinch = { y0: y, gap0: this.gap, zooming: false, zoom: settings.zoom, anchorTick: this.view.tickAt(y) }
+    }
+    /** Two fingers either race or zoom, decided once per gesture so they never mix. */
+    private updatePinch() {
+        const s = this.pinch!
         if (this.fingers.size < 2) return
-        const [a, b] = [...this.fingers.values()]
-        const y = (a.y + b.y) / 2
-        const gap = Math.max(20, Math.abs(a.y - b.y))
-        const now = performance.now()
-        const dy = y - s.y
-        s.travel += dy
-        if (!s.mode) {
-            const spread = Math.abs(gap - s.gap0)
-            if (settings.pinchZoom && spread > 28 && spread > Math.abs(s.travel) * 1.8) {
-                s.mode = 'zoom'
+        const [y, gap] = [this.middle, this.gap]
+        if (!s.zooming) {
+            const spread = settings.pinchZoom ? Math.abs(gap - s.gap0) : 0
+            const travel = Math.abs(y - s.y0)
+            // Moving only one of the two fingers is a pinch too: the gap then changes twice as fast as the middle
+            if (spread > 20 && spread > travel * 1.5) {
+                s.zooming = true
                 s.gap0 = gap
                 s.anchorTick = this.view.tickAt(y)
-            } else if (Math.abs(s.travel) > 6 && spread < 28) s.mode = 'scroll'
+            } else if (travel > SLOP && spread < travel * 1.5) {
+                this.beginRace(s.y0)
+                return this.updateRace()
+            }
         }
-        if (s.mode === 'zoom') this.zoomTo((s.zoom * gap) / s.gap0, y, s.anchorTick)
-        else {
-            this.view.scrollTo(this.view.scroll + dy / this.view.pxPerTick)
-            const dt = Math.max(1, now - this.moveTime)
-            this.velocity = this.velocity * 0.6 + (dy / dt) * 0.4
-        }
-        s.y = y
+        if (s.zooming) this.zoomTo((s.zoom * gap) / s.gap0, y, s.anchorTick)
+    }
+    /** Moves the chart along with a finger. */
+    private follow(dy: number) {
+        const now = performance.now()
+        this.view.scrollTo(this.view.scroll + dy / this.view.pxPerTick)
+        this.velocity = this.velocity * 0.6 + (dy / Math.max(1, now - this.moveTime)) * 0.4
         this.moveTime = now
     }
     private get middle() {
         const all = [...this.fingers.values()]
         return all.reduce((sum, f) => sum + f.y, 0) / all.length
     }
-    private beginRace() {
-        this.scrolling = undefined
+    private beginRace(y0 = this.middle) {
+        this.pinch = undefined
         const y = this.middle
-        this.racing = { y0: y, y, shift: 0, from: this.view.scroll, end: Math.max(this.view.last, this.view.scroll) }
+        this.racing = { y0, y, shift: 0, from: this.view.scroll, end: Math.max(this.view.last, this.view.scroll) }
     }
     private steadyRace() {
         const r = this.racing!
@@ -504,7 +507,7 @@ export class TimelineInput {
         if (!view.map && Math.abs(r.y - r.y0) < SLOP) return
         view.map = { end: r.end }
         view.canvas.classList.add('mapped')
-        // Three fingers cannot get their middle to the very edge
+        // Several fingers cannot get their middle to the very edge
         view.scrollTo(view.dragScroll(r.from, r.y0, r.y, r.end, view.height * 0.15))
     }
     zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
