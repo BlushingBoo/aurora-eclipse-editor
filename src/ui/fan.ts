@@ -22,7 +22,7 @@ export interface FanOptions {
     aligned?: boolean
     /** At the bottom of the screen, every row starts as far to the side as it can instead of around the middle. */
     lean?: boolean
-    /** Four choices around the finger, picked by direction: up, left, down, right. */
+    /** Four choices around the finger, picked by direction: up, left, down, right. A fifth sits between up and left. */
     cross?: boolean
     /** The finger slides over a choice, or off all of them. */
     hover?: (id?: string) => void
@@ -48,6 +48,7 @@ const GAP = 60
 const FIRST = 84
 const REACH = 40
 const CROSS = 58
+const CORNER = 64
 
 /** Pictures stay loaded, so a fan never opens with empty orbs. */
 const kept = new Map<string, HTMLImageElement>()
@@ -139,6 +140,9 @@ export class Fan {
             const dx = x - this.centered.x - (this.origin.x - this.centered.x) * off
             const dy = y - this.centered.y - (this.origin.y - this.centered.y) * off
             if (Math.hypot(dx, dy) < 22) return
+            // The corner choice takes a narrow wedge, so a slightly crooked slide up or left stays one
+            const angle = (Math.atan2(-dy, dx) * 180) / Math.PI
+            if (this.orbs[4] && Math.abs(angle - 135) < 18) return this.orbs[4].choice.id
             return this.orbs[Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 0 : 2) : dx < 0 ? 1 : 3].choice.id
         }
         let best: string | undefined
@@ -259,7 +263,7 @@ export class Fan {
         this.centered = fits ? { x: c.x, y } : undefined
         // At the edge of the screen the cross opens beside the button, never under the finger
         const x = fits ? c.x : c.x + (this.o.side === 'left' ? 1 : -1) * (this.el.offsetWidth / 2 + pad)
-        return [[x, y - CROSS], [x - CROSS, y], [x, y + CROSS], [x + CROSS, y]]
+        return [[x, y - CROSS], [x - CROSS, y], [x, y + CROSS], [x + CROSS, y], [x - CORNER, y - CORNER]]
     }
     /** On a phone held sideways full arcs do not fit, so the choices bow out in short columns. */
     private columnSpots(rows: unknown[][]): [number, number][] {

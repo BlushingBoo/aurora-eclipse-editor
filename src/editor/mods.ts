@@ -9,9 +9,9 @@ export const STEP_MODS = AMOUNTS.flatMap((a): Mod[] => [`by-${a}`, `by+${a}`])
 
 /** Everything a held desktop key or a touch manifold can do to an object. */
 export type Mod =
-    | 'flick-up' | 'flick-left' | 'flick-down' | 'flick-right'
+    | 'flick-up' | 'flick-left' | 'flick-down' | 'flick-right' | 'flick-none'
     | 'win-perfect' | 'win-great' | 'win-good' | 'win-none'
-    | 'skip' | 'hidden'
+    | 'skip' | 'hidden' | 'tick-none'
     | 'sfx-1' | 'sfx-2' | 'sfx-3' | 'sfx-4' | 'sfx-0'
     | 'conn-1' | 'conn-2' | 'conn-3' | 'conn-4' | 'conn-0'
     | 'ease' | 'sub'
@@ -70,7 +70,8 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
     const [family, arg] = mod.split('-')
     switch (family) {
         case 'flick':
-            d.patch(o, { flick: arg as Flick, step: o.step === 'hidden' ? 'normal' : o.step })
+            if (arg === 'none') d.patch(o, { flick: 'none' })
+            else d.patch(o, { flick: arg as Flick, step: o.step === 'hidden' ? 'normal' : o.step })
             break
         case 'win': {
             if (o.step === 'hidden') break
@@ -85,6 +86,9 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
             break
         case 'hidden':
             if (o.role !== 'tap') d.patch(o, { step: 'hidden', flick: 'none', sfx: 0, shorten: 0 })
+            break
+        case 'tick':
+            d.patch(o, { step: 'normal' })
             break
         case 'sfx':
             // F5 puts both sounds back to the chosen defaults on desktop

@@ -31,9 +31,9 @@ const bar = (n: string) => `${RES}textures/toolbar/toolbar_${n}.png`
 const DIVISIONS = [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192]
 /** Only one of each can be on an object, so arming one drops the other. */
 const FAMILIES: Mod[][] = [
-    ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'hidden'],
+    ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none', 'hidden'],
     ['win-perfect', 'win-great', 'win-good', 'win-none'],
-    ['skip', 'hidden'],
+    ['skip', 'hidden', 'tick-none'],
     ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
     ['big+', 'big-', 'small+', 'small-', ...STEP_MODS],
@@ -240,18 +240,20 @@ export class App {
             c('flick-left', t('left'), { img: skin('timeline_flick_left'), color: '#ff4040' }),
             c('flick-down', t('down'), { img: skin('timeline_flick_down'), color: '#9a4dff' }),
             c('flick-right', t('right'), { img: skin('timeline_flick_right'), color: '#ff9a3a' }),
-        ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right'], { cross: true })
+            c('flick-none', t('web_reset'), { glyph: 'flick-none' }),
+        ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none'], { cross: true })
         add('web_subtyping', () => img(skin('timeline_hold_step_normal')), () => [
             [
-                c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
                 c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
+                c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
+                c('tick-none', t('web_reset'), { glyph: 'tick-none' }),
             ],
             [
                 c('sim', t('web_simline'), { img: tl('simline_disabled') }), c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
                 c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('mark', t('web_mark'), { img: tl('timeline_question_comment') }),
                 c('unmark', t('web_unmark'), { glyph: 'unmark' }),
             ],
-        ], ['skip', 'hidden', 'sim', 'type', 'ease', 'mark', 'unmark', 'sub'], { lean: true })
+        ], ['skip', 'hidden', 'tick-none', 'sim', 'type', 'ease', 'mark', 'unmark', 'sub'], { lean: true })
         const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
             [1, 2, 3, 4].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : `${n}`), {
                 img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]),
@@ -556,6 +558,7 @@ export class App {
             reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', sim: 'web_simline', type: 'web_subtype', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
         }
         if (names[m]) return t(names[m]!)
+        if (m === 'flick-none' || m === 'tick-none') return `${t(m === 'flick-none' ? 'flick' : 'web_tick')}: ${t('web_reset')}`
         if (m.startsWith('by')) return m.slice(2).replace('-', '−')
         if (family === 'flick') return t('flick_' + arg)
         if (family === 'win') return arg === 'none' ? `${t('web_early')}: ${t('web_reset')}` : t(arg)

@@ -80,6 +80,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .glyph { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .glyph .b { fill: #3f8cff; } .glyph .g { fill: #f0b429; } .glyph .r { fill: #ff6b6b; } .glyph .w { fill: #fff; stroke: #11132a; stroke-width: 1.4; }
 .glyph .bl { stroke: #6cb0ff; } .glyph .gl { stroke: #ffc94d; } .glyph .rl { stroke: #ff7d7d; } .glyph .d { stroke: #2a2400; }
+.glyph .p { fill: #ff5fd0; stroke: none; } .glyph .gr { stroke: #35d95a; }
 .glyph .dash { stroke-dasharray: 4 4.2; }
 .orb.on .glyph :is(.bl, .gl, .rl), .fan-btn.armed .glyph :is(.bl, .gl, .rl) { stroke: currentColor; }
 .orb .cap { position: absolute; left: 50%; top: 45px; transform: translateX(-50%); font-size: 10.5px; font-weight: 600; line-height: 1.1; white-space: nowrap; max-width: 78px; overflow: hidden; text-overflow: ellipsis; background: #11132ae6; border-radius: 4px; padding: 1px 4px; }
