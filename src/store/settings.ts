@@ -32,6 +32,8 @@ const defaults = {
     modLasts: 'next' as 'always' | 'next' | 'held',
     /** Which way of picking a modifier changes the selection: letting go on it after a slide, or tapping it in a fan left open. */
     modApplies: 'tap' as 'both' | 'swipe' | 'tap' | 'none',
+    /** Which way leaves a modifier on afterwards, unless it just changed the selection. */
+    modSticks: 'both' as 'both' | 'swipe' | 'tap',
     /** Sounds that new notes start with, as in MMW4A's defaults window. */
     sfxDefaults: { tap: 0, flick: 0, hold: 0, tick: 0, conn: 0 } as SfxDefaults,
     pinchZoom: true,

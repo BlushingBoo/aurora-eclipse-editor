@@ -40,6 +40,10 @@ export interface FanOptions {
     /** Something was done while holding, so letting go should not pin the fan. */
     used?: () => boolean
     side: 'left' | 'right'
+    /** The finger comes down, and nothing has changed yet. */
+    press?: () => void
+    /** What the button itself stands for: held while the finger rests on it, and there to be tapped once the fan stays open. */
+    own?: () => Choice
 }
 
 // All of these shrink with the buttons on small screens
@@ -120,8 +124,10 @@ export class Fan {
         this.pressed = performance.now()
         this.moved = false
         this.second = this.isTwice()
+        this.o.press?.()
         this.open()
         this.o.hold?.(true)
+        this.o.hover?.(this.o.own?.().id)
     }
     private move(e: PointerEvent) {
         if (e.pointerId !== this.pointer) return
@@ -159,7 +165,7 @@ export class Fan {
         if (id === this.current) return
         this.current = id
         for (const orb of this.orbs) orb.el.classList.toggle('on', orb.choice.id === id)
-        this.o.hover?.(id)
+        this.o.hover?.(id ?? this.o.own?.().id)
         this.o.hold?.(!id)
     }
     private up(e: PointerEvent) {
@@ -189,6 +195,13 @@ export class Fan {
         const layer = this.layer!
         this.o.hold?.(false)
         layer.classList.add('pinned')
+        const own = this.o.own?.()
+        if (own) {
+            // Under the finger, so tapping the same spot again picks it
+            this.o.hover?.(undefined)
+            const c = this.center()
+            this.addOrb(own, c.x, Math.min(innerHeight - ORB / 2 - 12, c.y))
+        }
         layer.addEventListener('pointerdown', (e) => {
             if (e.target !== layer) return
             // The open fan covers its button, so the second tap lands here
@@ -224,19 +237,22 @@ export class Fan {
         this.near = false
         this.layer = h('div', { className: 'fan-layer' })
         const spots = this.o.cross ? this.crossSpots() : this.arcSpots(rows)
-        this.orbs = rows.flat().flatMap((choice, i) => {
-            if (!choice) return []
-            const [x, y] = spots[i]
-            const el = h(
-                'button',
-                { type: 'button', className: 'orb', disabled: !!choice.disabled, style: `left:${x}px;top:${y}px;${choice.color ? `--orb:${choice.color}` : ''}` },
-                h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false, decoding: 'sync' }) : choice.glyph ? glyph(choice.glyph) : (choice.text ?? '')),
-                h('span', { className: 'cap' }, choice.label),
-            )
-            this.layer!.append(el)
-            return [{ choice, x, y, el }]
+        this.orbs = []
+        rows.flat().forEach((choice, i) => {
+            if (!choice) return
+            this.addOrb(choice, ...spots[i])
         })
         document.body.append(this.layer)
+    }
+    private addOrb(choice: Choice, x: number, y: number) {
+        const el = h(
+            'button',
+            { type: 'button', className: 'orb', disabled: !!choice.disabled, style: `left:${x}px;top:${y}px;${choice.color ? `--orb:${choice.color}` : ''}` },
+            h('span', { className: 'ball' }, choice.img ? h('img', { src: choice.img, alt: '', draggable: false, decoding: 'sync' }) : choice.glyph ? glyph(choice.glyph) : (choice.text ?? '')),
+            h('span', { className: 'cap' }, choice.label),
+        )
+        this.layer!.append(el)
+        this.orbs.push({ choice, x, y, el })
     }
     close() {
         if (!this.layer) return

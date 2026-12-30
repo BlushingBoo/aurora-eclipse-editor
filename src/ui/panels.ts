@@ -504,6 +504,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('web_layout'), select([['auto', t('auto')], ['rails', t('web_layout_rails')], ['bottom', t('web_layout_bottom')]] as const, settings.layout, (v) => (setting('layout')(v), app.layout()))),
                 field(t('web_mods_last'), select([['held', t('web_mods_held')], ['next', t('web_mods_next')], ['always', t('web_mods_always')]] as const, settings.modLasts, (v) => (setting('modLasts')(v), app.editor.clearMods()))),
                 field(t('web_mods_apply'), select([['both', t('web_mods_both')], ['swipe', t('web_mods_swipe')], ['tap', t('web_mods_tap')], ['none', t('web_mods_none')]] as const, settings.modApplies, setting('modApplies'))),
+                field(t('web_mods_stick'), select([['both', t('web_mods_both')], ['swipe', t('web_mods_swipe')], ['tap', t('web_mods_tap')]] as const, settings.modSticks, (v) => (setting('modSticks')(v), app.editor.clearMods()))),
                 button(t('web_sfx_defaults') + '…', () => openSfxDefaults(app)),
                 check(t('web_pinch'), settings.pinchZoom, setting('pinchZoom')),
                 heading(t('timeline')),

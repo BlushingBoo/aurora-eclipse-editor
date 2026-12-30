@@ -219,6 +219,7 @@ export class App {
         const c = (id: Mod, text: string, o: Partial<Choice> = {}): Choice => ({ id, label: text, ...o })
         const left = h('div', { className: 'dock left' })
         const add = (name: string, face: () => Node, rows: () => Choice[][], mods: Mod[], more: Partial<FanOptions> = {}) => {
+            let armed = false
             const fan: Fan = new Fan({
                 label: () => t(name),
                 face: () => {
@@ -230,8 +231,8 @@ export class App {
                 side: 'left',
                 hover: (id) => this.fanHover(mods, id as Mod | undefined),
                 choose: (id, tapped) => this.fanChoose(mods, id as Mod, tapped),
+                press: () => (armed = mods.some((m) => this.editor.mods.has(m))),
                 tap: () => {
-                    const armed = mods.some((m) => this.editor.mods.has(m))
                     if (armed) for (const m of mods) this.editor.setMod(m, false)
                     return armed && settings.modLasts !== 'always'
                 },
@@ -278,6 +279,8 @@ export class App {
             // The last one is MMW4A's F5: it puts the default sounds back, of connectors too
             [...sounds('conn'), { id: 'defaults', label: t('web_edit_defaults'), glyph: 'sfx-edit' }, c('sfx-0', t('web_reset'), { glyph: 'sfx-0' })],
         ], all, {
+            own: () => c('sfx-0', t('web_default'), { glyph: 'sfx-0' }),
+            used: () => this.used,
             choose: (id, tapped) => (id === 'defaults' ? openSfxDefaults(this) : this.fanChoose(all, id as Mod, tapped)),
         })
         add('web_selection', () => glyph('sel-box'), () => [
@@ -720,10 +723,13 @@ export class App {
         const { editor } = this
         const editing = !SELECT_MODS.has(id)
         // Changing what is selected and getting ready for what comes next look alike, so the gesture tells them apart
-        const apply = editing && editor.sel.size > 0 && (settings.modApplies === 'both' || settings.modApplies === (tapped ? 'tap' : 'swipe'))
+        const way = tapped ? 'tap' : 'swipe'
+        const apply = editing && editor.sel.size > 0 && (settings.modApplies === 'both' || settings.modApplies === way)
+        const stick = settings.modLasts !== 'held' && (settings.modSticks === 'both' || settings.modSticks === way)
         if (settings.modLasts === 'always') {
             const on = !editor.mods.has(id)
             if (on && apply) return void editor.apply([...editor.sel], [id])
+            if (on && !stick) return tapped ? toast(t('web_mods_hold')) : undefined
             if (on) this.exclusive(id)
             return editor.setMod(id, on)
         }
@@ -731,7 +737,7 @@ export class App {
         this.used = false
         if (used) return
         if (apply) return void editor.apply([...editor.sel], [id])
-        if (settings.modLasts === 'held') {
+        if (!stick) {
             if (tapped) toast(t('web_mods_hold'))
             return
         }
