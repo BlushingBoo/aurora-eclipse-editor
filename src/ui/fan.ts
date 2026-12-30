@@ -78,6 +78,8 @@ export class Fan {
     private second = false
     private current?: string
     private moved = false
+    /** The first choices are so near that a press off the middle could touch one. */
+    private near = false
     /** Middle of a cross that opened around its button. */
     private centered?: { x: number; y: number }
 
@@ -145,6 +147,7 @@ export class Fan {
             if (this.orbs[4] && Math.abs(angle - 135) < 18) return this.orbs[4].choice.id
             return this.orbs[Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 0 : 2) : dx < 0 ? 1 : 3].choice.id
         }
+        if (this.near && !this.moved) return
         let best: string | undefined
         let distance = REACH
         for (const orb of this.orbs) {
@@ -222,6 +225,7 @@ export class Fan {
         openFan = this
         this.el.classList.add('open')
         const rows = this.o.rows()
+        this.near = false
         this.layer = h('div', { className: 'fan-layer' })
         const spots = this.o.cross ? this.crossSpots() : this.arcSpots(rows)
         this.orbs = rows.flat().flatMap((choice, i) => {
@@ -284,11 +288,34 @@ export class Fan {
             return [edge + sign * (28 + col * 76 + bow), innerHeight / 2 - 6 + (row - (size - 1) / 2) * step]
         })
     }
+    /**
+     * Where there is another row of buttons below, the arcs start down there, beneath
+     * the button, and wind around its side. That keeps all of it on the thumb's side.
+     */
+    private aroundSpots(rows: unknown[][]): [number, number][] | undefined {
+        const c = this.center()
+        const sign = this.o.side === 'left' ? 1 : -1
+        const room = innerHeight - ORB / 2 - 12 - c.y
+        const edge = (sign > 0 ? c.x : innerWidth - c.x) - ORB / 2 - 6
+        const radius = (k: number) => CROSS + 4 + (GAP + 4) * k
+        if (room < CROSS - 8 || edge < radius(rows.length - 1)) return
+        this.near = true
+        return rows.flatMap((row, k) => {
+            const r = radius(k)
+            const from = Math.PI + Math.asin(Math.min(1, room / r))
+            return row.map((_, i): [number, number] => {
+                const a = from - (GAP / r) * i
+                return [c.x + Math.cos(a) * r * sign, c.y - Math.sin(a) * r]
+            })
+        })
+    }
     /** Arcs around the button that open towards the middle of the screen. */
     private arcSpots(rows: unknown[][]): [number, number][] {
         const c = this.center()
         if (innerHeight < 480 && rows.flat().length > 5) return this.columnSpots(rows)
         const low = c.y > innerHeight * 0.62
+        const around = low && this.o.lean && !this.o.aligned && this.aroundSpots(rows)
+        if (around) return around
         const sign = this.o.side === 'left' ? 1 : -1
         // Corner buttons sweep a quarter, and further the closer they are to the middle
         const edge = sign > 0 ? c.x : innerWidth - c.x
