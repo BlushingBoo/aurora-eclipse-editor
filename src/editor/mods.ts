@@ -15,6 +15,8 @@ export type Mod =
     | 'sel-toggle' | 'sel-box' | 'sel-group' | 'sel-group-toggle' | 'delete'
 
 export const SELECT_MODS: ReadonlySet<Mod> = new Set<Mod>(['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle'])
+/** Everything on the selection button. These only act on what is already there, so a miss must not place anything. */
+export const PICK_MODS: ReadonlySet<Mod> = new Set<Mod>([...SELECT_MODS, 'delete', 'reset'])
 /** Repeating these changes the value again, so they must fire once per press. */
 export const STEPPING_MODS: ReadonlySet<Mod> = new Set<Mod>(['big+', 'big-', 'small+', 'small-', 'mark'])
 

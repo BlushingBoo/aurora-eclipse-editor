@@ -169,7 +169,7 @@ export class TimelineInput {
         }
         const hit = view.hit(p.x, p.y, this.touch)
         this.drag = { kind: 'pending', hit }
-        if (hit || this.ctrl || editor.mods.has('sel-box')) return
+        if (hit || this.ctrl || editor.picking) return
         if (editor.activeTool === 'select') {
             // Like MMW4A, a click moves the cursor right away, even when it turns into a box
             if (!this.touch && !view.playing && !editor.mods.size) this.seekTo(p)
@@ -191,7 +191,7 @@ export class TimelineInput {
             const gutter = this.view.inGutter(p.x, false)
             this.view.hover = gutter ? undefined : this.spot(p)
             const hit = !gutter && this.view.hit(p.x, p.y, false)
-            this.view.canvas.style.cursor = gutter ? 'ns-resize' : hit ? 'pointer' : this.editor.activeTool === 'select' ? 'default' : 'crosshair'
+            this.view.canvas.style.cursor = gutter ? 'ns-resize' : hit ? 'pointer' : this.editor.activeTool === 'select' || this.editor.picking ? 'default' : 'crosshair'
             if (this.editor.pasting) this.previewPaste(p)
             this.stepped.clear()
             return this.view.invalidate()

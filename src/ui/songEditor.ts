@@ -11,7 +11,8 @@ import { TimingPlayer } from '../timing/player'
 import { clock, Grip, parseClock, Scene, SongView } from '../timing/songView'
 import type { App } from './app'
 import { ask as confirmAsk, button, h, icon, iconButton, toast } from './dom'
-import { field, select, text } from './panels'
+import { field, select, text, withSign } from './panels'
+import { readNumber } from './parse'
 
 type Tab = 'timing' | 'cut'
 interface Step {
@@ -313,12 +314,14 @@ export class SongEditor {
         this.selected = i
         const num = (get: () => number, set: (v: number) => T.TimingDraft | undefined, digits = 3) => {
             const el = h('input', { type: 'text', inputMode: 'decimal' })
-            el.onchange = () => {
-                const v = parseFloat(el.value.replace(',', '.').replace('−', '-'))
+            let shown = ''
+            el.onchange = el.onblur = () => {
+                if (el.value === shown) return
+                const v = readNumber(el.value)
                 if (!Number.isFinite(v) || !this.commit(set(v))) this.values()
             }
             el.onkeydown = (e) => e.key === 'Enter' && el.blur()
-            return { el, show: () => document.activeElement !== el && (el.value = String(+get().toFixed(digits))) }
+            return { el, show: () => document.activeElement !== el && (el.value = shown = String(+get().toFixed(digits))) }
         }
         const time = () => T.times(this.draft)[i]
         const bpm = num(() => this.draft.sections[i].bpm, (v) => T.setBpm(this.draft, i, v, this.hold))
@@ -367,7 +370,7 @@ export class SongEditor {
                 button(t('web_tap'), () => undefined, 'tap')),
             this.status,
             h('div', { className: 'pair' }, field(t('bpm'), bpm.el), field(t('time_signature'), meter)),
-            i ? h('div', { className: 'pair' }, field(t('web_starts_at'), start), field(t('beat'), beat.el)) : field(t('music_offset') + ' (ms)', offset.el),
+            i ? h('div', { className: 'pair' }, field(t('web_starts_at'), start), field(t('beat'), beat.el)) : field(t('music_offset') + ' (ms)', withSign(offset.el)),
             h('div', { className: 'nudges' }, h('span', {}, i ? t('web_nudge_section') : t('web_nudge_song')), nudge(-10), nudge(-1), nudge(1), nudge(10), h('span', {}, 'ms')),
             h('div', { className: 'tools' }, button(t('web_bar_here'), () => this.commit(T.barHere(this.draft, this.player.time, this.hold), T.sectionAt(this.draft, this.player.time))),
                 button('BPM ÷2', () => this.commit(T.setBpm(this.draft, i, this.draft.sections[i].bpm / 2, this.hold))),

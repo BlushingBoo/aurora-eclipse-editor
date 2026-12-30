@@ -16,6 +16,7 @@ import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './d
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
+import { watchKeyboard } from './keyboard'
 import { SongEditor } from './songEditor'
 import { presetIntro } from './exportPanel'
 import type { Loaded } from '../store/sonolus'
@@ -122,7 +123,13 @@ export class App {
             this.lastPreview = ''
             this.view.invalidate()
         })
-        addEventListener('resize', () => this.layout())
+        // Where the keyboard makes the page shorter, that is not the phone being turned
+        let wide = innerWidth
+        addEventListener('resize', () => {
+            if (innerWidth !== wide || !/INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) this.layout()
+            wide = innerWidth
+        })
+        watchKeyboard()
         new ResizeObserver(() => this.resizeView()).observe(this.canvas)
         addEventListener('keydown', (e) => this.key(e))
         addEventListener('keyup', (e) => this.keyUp(e))
@@ -626,7 +633,7 @@ export class App {
     editObject(id: number) {
         this.editor.select([id])
         this.openPanel('properties')
-        const first = this.sheet?.body.querySelector<HTMLInputElement>('input[type=number], input[type=text]')
+        const first = this.sheet?.body.querySelector<HTMLInputElement>('input[type=text]')
         if (matchMedia('(pointer: fine)').matches) first?.select()
     }
 

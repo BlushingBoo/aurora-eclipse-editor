@@ -1,3 +1,4 @@
+import { readNumber } from './parse'
 import { colorField } from './color'
 import { clipRange } from '../editor/clip'
 import { item, num } from '../model/entities'
@@ -35,14 +36,40 @@ export const check = (label: string, value: boolean, set: (v: boolean) => void) 
     return h('label', { className: 'field check' }, h('span', {}, label), i)
 }
 export const number = (value: number | undefined, set: (v: number) => void, o: { min?: number; max?: number; step?: number } = {}) => {
-    const i = h('input', { type: 'number', inputMode: 'decimal', value: value === undefined ? '' : String(+value.toFixed(4)), step: String(o.step ?? 'any') })
+    const show = (v: number) => String(+v.toFixed(4))
+    let shown = value === undefined ? '' : show(value)
+    const i = h('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: shown })
     const commit = () => {
-        const v = parseFloat(i.value)
-        if (Number.isFinite(v)) set(Math.min(o.max ?? Infinity, Math.max(o.min ?? -Infinity, v)))
+        const v = readNumber(i.value)
+        if (i.value === shown) return
+        if (!Number.isFinite(v)) return void (i.value = shown)
+        const next = Math.min(o.max ?? Infinity, Math.max(o.min ?? -Infinity, v))
+        i.value = shown = show(next)
+        set(next)
     }
-    i.onchange = commit
-    i.onkeydown = (e) => e.key === 'Enter' && i.blur()
+    i.onchange = i.onblur = commit
+    i.onkeydown = (e) => {
+        if (e.key === 'Enter') return i.blur()
+        const by = { ArrowUp: 1, ArrowDown: -1 }[e.key]
+        if (!by) return
+        e.preventDefault()
+        i.value = show((readNumber(i.value) || 0) + by * (o.step ?? 1))
+        commit()
+    }
     return i
+}
+/** Many phones leave the minus off their number keys, so fields that go below zero bring their own. */
+export const withSign = (i: HTMLInputElement) => {
+    const flip = button('±', () => {
+        i.value = /^\s*[-−–]/.test(i.value) ? i.value.replace(/^\s*[-−–]\s*/, '') : '-' + (i.value.trim() === '0' ? '' : i.value.trim())
+        if (document.activeElement === i) i.setSelectionRange(i.value.length, i.value.length)
+        else if (Number.isFinite(readNumber(i.value))) i.dispatchEvent(new Event('change'))
+        else i.focus()
+    })
+    flip.setAttribute('aria-label', '+/−')
+    // The keyboard stays up
+    flip.onpointerdown = flip.onmousedown = (e) => e.preventDefault()
+    return h('div', { className: 'signed' }, i, flip)
 }
 export const text = (value: string, set: (v: string) => void, placeholder = '') => {
     const i = h('input', { type: 'text', value, placeholder })
@@ -125,19 +152,19 @@ const properties = (app: App) => {
 
     const speed = every('speed') as SpeedChange[] | undefined
     if (speed) {
-        out.push(field(t('speed_change_speed'), number(shared(speed, (o) => o.speed), (v) => patch(speed, () => ({ speed: v })))))
+        out.push(field(t('speed_change_speed'), withSign(number(shared(speed, (o) => o.speed), (v) => patch(speed, () => ({ speed: v }))))))
         out.push(check(t('interpolation'), !!shared(speed, (o) => o.ease), (v) => patch(speed, () => ({ ease: v }))))
         out.push(check(t('speed_addition'), !!shared(speed, (o) => o.add), (v) => patch(speed, () => ({ add: v }))))
     }
     const skip = every('skip') as TimeSkip[] | undefined
     if (skip) {
-        out.push(field(t('time_skip_value'), number(shared(skip, (o) => o.skip), (v) => patch(skip, () => ({ skip: v })))))
+        out.push(field(t('time_skip_value'), withSign(number(shared(skip, (o) => o.skip), (v) => patch(skip, () => ({ skip: v }))))))
         out.push(check(t('speed_product'), !!shared(skip, (o) => o.product), (v) => patch(skip, () => ({ product: v }))))
         out.push(check(t('late'), !!shared(skip, (o) => o.late), (v) => patch(skip, () => ({ late: v }))))
     }
     const hider = every('hider') as Hider[] | undefined
     if (hider) {
-        out.push(field(t('opacity') + ' %', number(shared(hider, (o) => o.opacity), (v) => patch(hider, () => ({ opacity: Math.round(v) })), { min: -100, max: 100, step: 1 })))
+        out.push(field(t('opacity') + ' %', withSign(number(shared(hider, (o) => o.opacity), (v) => patch(hider, () => ({ opacity: Math.round(v) })), { min: -100, max: 100, step: 1 }))))
         out.push(check(t('interpolation'), !!shared(hider, (o) => o.ease), (v) => patch(hider, () => ({ ease: v }))))
         out.push(check(t('opacity_multiplication'), !!shared(hider, (o) => o.mult), (v) => patch(hider, () => ({ mult: v }))))
     }
@@ -175,7 +202,7 @@ const properties = (app: App) => {
 
     const grouped = all.filter(isGrouped)
     if (!sig) out.push(field(t('beat'), number(shared(all, (o) => o.tick / 480), (v) => patch(all.filter((o) => o.kind !== 'sig' && !(o.kind === 'bpm' && !o.tick)), () => ({ tick: Math.round(v * 480) })), { min: 0 })))
-    out.push(field(t('lane'), number(shared(all, (o) => o.lane), (v) => patch(all, () => ({ lane: v })), { min: -editor.maxLane, max: editor.maxLane, step: 0.5 })))
+    out.push(field(t('lane'), withSign(number(shared(all, (o) => o.lane), (v) => patch(all, () => ({ lane: v })), { min: -editor.maxLane, max: editor.maxLane, step: 0.5 }))))
     if (grouped.length === all.length) {
         out.push(field(t('layer'), select(editor.score.layers.map((l, i) => [i, l.name] as const), shared(grouped, (o) => o.layer), (i) => editor.moveToLayer(i))))
         const sub = shared(grouped, (o) => o.sub)
@@ -257,7 +284,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 ),
                 heading(t('audio')),
                 field(t('music_file'), button(session.musicName ?? t('web_open_music'), () => void app.openMusic())),
-                field(t('music_offset') + ' (ms)', number(editor.score.musicOffset, (v) => editor.edit('Music offset', (d) => (d.musicOffset = v)))),
+                field(t('music_offset') + ' (ms)', withSign(number(editor.score.musicOffset, (v) => editor.edit('Music offset', (d) => (d.musicOffset = v))))),
                 h('div', { className: 'row' }, button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
             ]
         },

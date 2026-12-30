@@ -8,7 +8,7 @@ import { writeLevel } from '../model/write'
 import { settings } from '../store/settings'
 import { Clip, clipCenter, clipRange, flipClip, flipObj, makeClip, pasteClip } from './clip'
 import { Draft } from './draft'
-import { applyMod, giveSounds, Mod, SELECT_MODS } from './mods'
+import { applyMod, giveSounds, Mod, PICK_MODS, SELECT_MODS } from './mods'
 
 export type Tool = 'select' | 'tap' | 'hold' | 'tick' | 'speed' | 'skip' | 'nhider' | 'chider' | 'sig' | 'bpm' | 'wp'
 export type SnapMode = 'absolute' | 'relative' | 'individual'
@@ -224,6 +224,10 @@ export class Editor {
     /** Modifiers that change objects, as opposed to how taps select. */
     get editMods() {
         return [...this.mods].filter((m) => !SELECT_MODS.has(m))
+    }
+    /** Whether a held modifier only picks or removes things. */
+    get picking() {
+        return [...this.mods].some((m) => PICK_MODS.has(m))
     }
     apply(ids: Iterable<number>, mods: Mod[]) {
         const list = [...ids]

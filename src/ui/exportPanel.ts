@@ -5,7 +5,7 @@ import { canEncode, drawIntro, exportVideo, VideoOptions } from '../preview/vide
 import { download } from '../store/library'
 import type { App } from './app'
 import { button, h, pickFile, toast } from './dom'
-import { check, field, number, select, slider, text } from './panels'
+import { check, field, number, select, slider, text, withSign } from './panels'
 
 let options: VideoOptions | undefined
 let backgroundName = ''
@@ -129,7 +129,7 @@ export const exportPanel = (app: App): Node[] => {
         h('h3', {}, t('background')),
         field(t('background'), button(backgroundName || t('web_choose_file'), () => void chooseBackground())),
         ...(o.background instanceof HTMLVideoElement
-            ? [field(t('web_bg_offset'), number(o.videoOffset, (v) => (o.videoOffset = v))), check(t('web_bg_sync'), o.videoSync, (v) => (o.videoSync = v))]
+            ? [field(t('web_bg_offset'), withSign(number(o.videoOffset, (v) => (o.videoOffset = v)))), check(t('web_bg_sync'), o.videoSync, (v) => (o.videoSync = v))]
             : []),
         h('h3', {}, t('web_intro')),
         check(t('web_intro'), o.intro.on, (v) => ((o.intro.on = v), again())),
