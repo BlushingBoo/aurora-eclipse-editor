@@ -1,6 +1,7 @@
 import { colorField } from './color'
 import { t } from '../i18n'
-import { canEncode, exportVideo, VideoOptions } from '../preview/video'
+import { TIERS } from '../preview/starsIntro'
+import { canEncode, drawIntro, exportVideo, VideoOptions } from '../preview/video'
 import { download } from '../store/library'
 import type { App } from './app'
 import { button, h, pickFile, toast } from './dom'
@@ -10,13 +11,29 @@ let options: VideoOptions | undefined
 let backgroundName = ''
 let coverName = ''
 
-export const exportPanel = (app: App): Node[] => {
-    const name = app.editor.fileName.replace(/\.gz$/, '')
-    const o = (options ??= {
+const setup = (name: string) =>
+    (options ??= {
         height: 720, fps: 60, codec: 'avc', music: true, sounds: true, delay: 0, from: 0, to: 0, fadeOut: 1, waypoints: false,
         videoOffset: 0, videoSync: true,
-        intro: { on: false, title: name, credits: '', tier: '', level: '', seconds: 4, accent: '#4a94ff' },
+        intro: { on: false, style: 'classic', title: name, credits: '', tier: '', level: '', seconds: 4, accent: '#4a94ff' },
     })
+/** Fills the intro slide from a downloaded level. */
+export const presetIntro = async (intro: { title: string; credits: string; level: string; cover?: Blob }) => {
+    const o = setup(intro.title)
+    let cover: ImageBitmap | undefined
+    try {
+        cover = intro.cover && (await createImageBitmap(intro.cover))
+    } catch {
+        // Not a picture this browser knows
+    }
+    Object.assign(o.intro, { title: intro.title, credits: intro.credits, level: intro.level, cover })
+    coverName = cover ? intro.title : ''
+    o.from = o.to = 0
+}
+
+export const exportPanel = (app: App): Node[] => {
+    const name = app.editor.fileName.replace(/\.gz$/, '')
+    const o = setup(name)
     if (!o.to || o.to > app.audio.duration) o.to = +app.audio.duration.toFixed(2)
     const progress = h('progress', { max: 1, value: 0, hidden: true })
     const status = h('p', { className: 'hint' })
@@ -51,6 +68,20 @@ export const exportPanel = (app: App): Node[] => {
     }, 'primary')
 
     const again = () => app.openPanel('export')
+    // Plays the slide in small, so that nobody has to export to see it
+    const look = h('canvas', { width: 640, height: 360, className: 'intro-look' })
+    if (o.intro.on) {
+        const began = performance.now()
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+        let frame = 0
+        const draw = () => {
+            const time = still ? o.intro.seconds * 0.6 : ((performance.now() - began) / 1000) % (o.intro.seconds + 0.4)
+            drawIntro(look.getContext('2d', { alpha: false })!, look.width, look.height, o.intro, Math.min(o.intro.seconds, time))
+            frame = requestAnimationFrame(draw)
+        }
+        draw()
+        app.onPanelClose(() => cancelAnimationFrame(frame))
+    }
     const chooseBackground = async () => {
         const f = await pickFile('image/*,video/*')
         if (!f) return
@@ -101,11 +132,19 @@ export const exportPanel = (app: App): Node[] => {
             ? [field(t('web_bg_offset'), number(o.videoOffset, (v) => (o.videoOffset = v))), check(t('web_bg_sync'), o.videoSync, (v) => (o.videoSync = v))]
             : []),
         h('h3', {}, t('web_intro')),
-        check(t('web_intro'), o.intro.on, (v) => (o.intro.on = v)),
+        check(t('web_intro'), o.intro.on, (v) => ((o.intro.on = v), again())),
+        ...(o.intro.on ? [look] : []),
+        field(t('web_intro_style'), select([['classic', t('web_intro_classic')], ['stars', 'Ensemble Stars']] as const, o.intro.style, (v) => {
+            o.intro.style = v
+            if (v === 'stars' && (!o.intro.tier || !(TIERS as readonly string[]).includes(o.intro.tier))) o.intro.tier = 'Expert'
+            again()
+        })),
         field(t('title'), text(o.intro.title, (v) => (o.intro.title = v))),
         field(t('web_credits'), credits, true),
         field(t('jacket'), button(coverName || t('web_choose_file'), () => void chooseCover())),
-        field(t('web_level'), h('div', { className: 'row', style: 'flex-wrap:nowrap' }, text(o.intro.level, (v) => (o.intro.level = v), '28+'), text(o.intro.tier, (v) => (o.intro.tier = v), 'Expert'))),
+        field(t('web_level'), h('div', { className: 'row', style: 'flex-wrap:nowrap' }, text(o.intro.level, (v) => (o.intro.level = v), '28+'), o.intro.style === 'stars'
+            ? select(TIERS.map((v) => [v, v || t('none')] as const), o.intro.tier as (typeof TIERS)[number], (v) => (o.intro.tier = v))
+            : text(o.intro.tier, (v) => (o.intro.tier = v), 'Expert'))),
         field(t('web_length') + ' (s)', slider(o.intro.seconds, 1, 10, 0.5, (v) => (o.intro.seconds = v))),
         colorField(t('accent_color'), o.intro.accent, (v) => (o.intro.accent = v)),
         progress,

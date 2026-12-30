@@ -44,6 +44,10 @@ On touch, one finger edits and two fingers scroll or zoom. Dragging in the thin 
 
 The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
 
+## Load from Sonolus
+
+Sonolus servers do not let other websites read them, so the editor fetches levels through a small function on its own host, [api/sonolus.js](api/sonolus.js). Vercel runs it as it is, `npm run dev` and `npm run preview` do too. On a host that only serves files the editor explains how to fetch a level by hand. The function only reaches `sonolus.com` and its subdomains; the environment variable `SONOLUS_HOSTS` adds more, separated by commas.
+
 ## License
 
 Copyright © 2026 BlushingBoo. This program is free software under the GNU Affero General Public License, version 3 or later, see [LICENSE](LICENSE). Whoever hosts a changed version has to offer its source to the people using it; the menu links to this repository for that. Versions up to commit 5810413 were MIT licensed. The images and sounds in `public/res` come from MMW4A releases and are not covered by it.

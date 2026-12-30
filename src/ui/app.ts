@@ -16,6 +16,8 @@ import { ask, button, h, icon, iconButton, IconName, pickFile, toast } from './d
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import { PanelId, PANELS } from './panels'
 import { SongEditor } from './songEditor'
+import { presetIntro } from './exportPanel'
+import type { Loaded } from '../store/sonolus'
 
 const tl = (n: string) => `${RES}textures/timeline/${n}.png`
 const skin = (n: string) => `${RES}textures/timeline/${settings.noteskin}/${n}.png`
@@ -917,7 +919,8 @@ export class App {
         try {
             await this.editor.open(f, name.trim().replace(/(_autosave)?\.gz$|\.json$/i, '') + '.gz')
         } catch (e) {
-            return toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
+            toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
+            return false
         }
         // The file does not name its song, but this browser may know it
         const known = song ?? (await library.recent()).find((r) => r.name === this.editor.fileName)
@@ -929,6 +932,18 @@ export class App {
         this.closePanel()
         this.touchSession()
         this.refresh()
+        return true
+    }
+    /** Opens a level that was downloaded from a Sonolus server, with its song and pictures. */
+    async openLevel({ info, chart, song, cover, background }: Loaded) {
+        const name = info.title.replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').slice(0, 100)
+        if (!(await this.loadChart(chart, name + '.gz'))) return
+        await this.attachSong(song, name)
+        await presetIntro({ title: info.title, credits: [info.artists, info.author && `Chart: ${info.author}`].filter(Boolean).join('\n'), level: info.rating, cover })
+        if (!background) return
+        this.setBackground('preview', background.image)
+        if (background.blur !== undefined) settings.pvBlur = background.blur
+        if (background.mask) [settings.pvMask, settings.pvMaskAlpha] = [background.mask.color, background.mask.alpha]
     }
     openSaved(f: SavedFile) {
         return this.loadChart(f.chart, f.name, f)
@@ -989,7 +1004,7 @@ export class App {
         await this.attachSong(f, originalName ?? 'song')
         this.shiftMusic(-(originalShift ?? 0))
     }
-    setBackground(where: 'preview' | 'timeline', f: File) {
+    setBackground(where: 'preview' | 'timeline', f: Blob) {
         const url = URL.createObjectURL(f)
         if (where === 'preview') this.pvImage = url
         else this.view.backgroundUrl = url

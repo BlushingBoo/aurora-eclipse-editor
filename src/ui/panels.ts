@@ -11,10 +11,11 @@ import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
 import { ask, button, h, iconButton, pickFile, toast } from './dom'
 import { exportPanel } from './exportPanel'
+import { sonolusPanel } from './sonolusPanel'
 
 export type PanelId =
     | 'menu' | 'chart' | 'properties' | 'layers' | 'moveLayer' | 'waypoints' | 'presets' | 'stats' | 'comments'
-    | 'settings' | 'preview' | 'files' | 'export' | 'bpm' | 'playback'
+    | 'settings' | 'preview' | 'files' | 'sonolus' | 'export' | 'bpm' | 'playback'
 
 export interface Panel {
     title: () => string
@@ -220,6 +221,7 @@ export const PANELS: Record<PanelId, Panel> = {
                     button(t('web_save_chart'), () => void app.saveChart(), 'primary'),
                     button(t('web_open_music'), () => void app.openMusic()),
                     tile('files', t('open_recent')),
+                    tile('sonolus', t('web_sonolus')),
                     button(t('web_song_editor'), () => app.openSong('timing')), button(t('web_cutter'), () => app.openSong('cut'))),
                 h('div', { className: 'tiles' },
                     tile('chart', t('chart_properties')),
@@ -499,6 +501,7 @@ export const PANELS: Record<PanelId, Panel> = {
             return [recent, button(t('clear'), () => void library.clearRecent().then(() => recent.replaceChildren())), heading(t('web_autosaves')), autos]
         },
     },
+    sonolus: { title: () => t('web_sonolus'), body: sonolusPanel },
     export: { title: () => t('web_export_video'), body: exportPanel },
     bpm: {
         title: () => t('web_estimate'),

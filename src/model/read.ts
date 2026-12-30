@@ -17,7 +17,7 @@ import {
     TICKS_PER_BEAT,
 } from './types'
 
-const NOTE_ARCHETYPES = new Set(['TapNote', 'FlickNote', 'HoldStartNote', 'HoldTickNote', 'IgnoredNote'])
+export const NOTE_ARCHETYPES: ReadonlySet<string> = new Set(['TapNote', 'FlickNote', 'HoldStartNote', 'HoldTickNote', 'IgnoredNote'])
 const FLICKS: Flick[] = ['left', 'right', 'up', 'down']
 /** Old files stored `customSoundEffect` with a different numbering. */
 const LEGACY_SFX: Sfx[] = [0, 2, 3, 4, 1]
