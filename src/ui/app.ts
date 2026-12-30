@@ -19,6 +19,7 @@ import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
 import { allowSecondFinger } from './secondFinger'
+import { fitControls } from './scale'
 import { SongEditor } from './songEditor'
 import { zoomButton } from './zoomButton'
 import { presetIntro } from './exportPanel'
@@ -38,7 +39,7 @@ const FAMILIES: Mod[][] = [
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
     ['big+', 'big-', 'small+', 'small-', ...STEP_MODS],
     ['mark', 'unmark'],
-    ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'],
+    ['sel-add', 'sel-toggle', 'sel-remove', 'sel-group', 'sel-group-toggle', 'delete', 'reset'],
 ]
 const AUDIO_TYPES = 'audio/*,.mp3,.ogg,.opus,.wav,.flac,.m4a'
 
@@ -297,9 +298,10 @@ export class App {
             },
         })
         add('web_selection', () => glyph('sel-box'), () => [
-            [c('sel-toggle', t('web_toggle'), { glyph: 'sel-toggle' }), c('sel-box', t('web_box'), { glyph: 'sel-box' }), c('reset', t('web_reset'), { glyph: 'reset' }), c('delete', t('delete'), { glyph: 'delete', color: '#ff6b6b' })],
+            [c('sel-add', t('web_add'), { glyph: 'sel-add', color: '#35d95a' }), c('sel-toggle', t('web_toggle'), { glyph: 'sel-toggle', color: '#ffc94d' }), c('sel-remove', t('web_remove'), { glyph: 'sel-remove', color: '#ff7d7d' }), c('reset', t('web_reset'), { glyph: 'reset' }), c('delete', t('delete'), { glyph: 'delete', color: '#ff6b6b' })],
             [c('sel-group', t('web_hold_group'), { glyph: 'sel-group' }), c('sel-group-toggle', t('web_hold_group_toggle'), { glyph: 'sel-group-toggle' })],
-        ], ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'], {
+        ], ['sel-add', 'sel-toggle', 'sel-remove', 'sel-group', 'sel-group-toggle', 'delete', 'reset'], {
+            half: true,
             hold: (on) => {
                 if (on && !this.editor.selectHeld) this.editor.selectUsed = false
                 this.editor.holdSelect(on)
@@ -493,6 +495,7 @@ export class App {
         const bottom = settings.layout === 'bottom' || (settings.layout === 'auto' && portrait)
         setPortrait(portrait)
         this.root.className = bottom ? 'bottom' : 'rails'
+        fitControls(bottom)
         closeFans()
         this.layoutStage()
         this.resizeView()
@@ -572,7 +575,7 @@ export class App {
     private modName(m: Mod) {
         const [family, arg] = m.split('-')
         const names: Partial<Record<Mod, string>> = {
-            'sel-toggle': 'web_toggle', 'sel-box': 'web_box', 'sel-group': 'web_hold_group', 'sel-group-toggle': 'web_hold_group_toggle',
+            'sel-add': 'web_add', 'sel-toggle': 'web_toggle', 'sel-remove': 'web_remove', 'sel-group': 'web_hold_group', 'sel-group-toggle': 'web_hold_group_toggle',
             reset: 'web_reset', delete: 'delete', ease: 'web_ease', sub: 'web_sub', mark: 'web_mark', sim: 'web_simline', type: 'web_subtype', unmark: 'web_unmark', skip: 'skip', hidden: 'hidden',
         }
         if (names[m]) return t(names[m]!)

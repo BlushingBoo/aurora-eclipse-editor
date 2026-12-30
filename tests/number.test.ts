@@ -8,7 +8,7 @@ it('reads numbers as people type them', () => {
 })
 it('knows when modifiers only pick things', () => {
     const e = new Editor()
-    for (const m of ['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle', 'delete', 'reset'] as const) {
+    for (const m of ['sel-add', 'sel-toggle', 'sel-remove', 'sel-group', 'sel-group-toggle', 'delete', 'reset'] as const) {
         e.setMod(m, true)
         expect(e.picking).toBe(true)
         e.setMod(m, false)

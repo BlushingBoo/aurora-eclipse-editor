@@ -20,9 +20,9 @@ export type Mod =
     | `by+${Amount}` | `by-${Amount}`
     | 'big+' | 'big-' | 'small+' | 'small-'
     | 'mark' | 'unmark' | 'reset'
-    | 'sel-toggle' | 'sel-box' | 'sel-group' | 'sel-group-toggle' | 'delete'
+    | 'sel-add' | 'sel-toggle' | 'sel-remove' | 'sel-group' | 'sel-group-toggle' | 'delete'
 
-export const SELECT_MODS: ReadonlySet<Mod> = new Set<Mod>(['sel-toggle', 'sel-box', 'sel-group', 'sel-group-toggle'])
+export const SELECT_MODS: ReadonlySet<Mod> = new Set<Mod>(['sel-add', 'sel-toggle', 'sel-remove', 'sel-group', 'sel-group-toggle'])
 /** Everything on the selection button. These only act on what is already there, so a miss must not place anything. */
 export const PICK_MODS: ReadonlySet<Mod> = new Set<Mod>([...SELECT_MODS, 'delete', 'reset'])
 /** Repeating these changes the value again, so they must fire once per press. */

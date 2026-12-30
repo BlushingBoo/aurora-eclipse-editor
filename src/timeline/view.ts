@@ -1,4 +1,4 @@
-import { Editor } from '../editor/editor'
+import { Editor, PickMode } from '../editor/editor'
 import { simlineIcon } from '../editor/mods'
 import { gridStep } from '../model/tempo'
 import {
@@ -44,6 +44,9 @@ export class TimelineView {
     private wanted = 0
     private dpr = 1
     box?: Box
+    boxMode: PickMode = 'replace'
+    /** The selection as it would be if the box ended here. */
+    preview?: ReadonlySet<number>
     ghost?: Ghost
     hover?: { tick: number; lane: number }
     backgroundUrl?: string
@@ -341,7 +344,7 @@ export class TimelineView {
         for (const pass of [false, true])
             for (const o of visible) if (!isTiming(o) && front(o) === pass && shown(o)) this.drawObj(o, pass ? 1 : 0.35)
         for (const o of visible) if (isTiming(o)) this.drawTiming(o)
-        for (const o of visible) if (editor.sel.has(o.id)) this.drawSelected(o)
+        for (const o of visible) if ((this.preview ?? editor.sel).has(o.id)) this.drawSelected(o)
         this.drawGhost()
         this.drawCursor()
         this.drawBounds()
@@ -915,8 +918,9 @@ export class TimelineView {
     private drawBox(b: Box) {
         const { ctx } = this
         const [y0, y1] = [this.y(b.tick0), this.y(b.tick1)]
-        ctx.fillStyle = '#5fb4ff2e'
-        ctx.strokeStyle = '#8fd0ff'
+        const color = { add: '#35d95a', remove: '#ff7d7d', toggle: '#ffc94d', 'toggle-families': '#ffc94d', families: '#8fd0ff', replace: '#8fd0ff' }[this.boxMode]
+        ctx.fillStyle = color + '2e'
+        ctx.strokeStyle = color
         ctx.lineWidth = 1.5
         ctx.fillRect(b.x0, y0, b.x1 - b.x0, y1 - y0)
         ctx.strokeRect(b.x0, y0, b.x1 - b.x0, y1 - y0)

@@ -22,6 +22,9 @@ interface Past {
 const HISTORY_LIMIT = 300
 
 /** The chart being edited, plus everything the UI needs to know about it. */
+/** What picking does to the selection. A family is a whole hold or group. */
+export type PickMode = 'replace' | 'add' | 'remove' | 'toggle' | 'families' | 'toggle-families'
+
 export class Editor {
     score: Score = newScore()
     timing = new Timing(this.score)
@@ -173,12 +176,8 @@ export class Editor {
 
     // ---- selection ------------------------------------------------------
 
-    select(ids: Iterable<number>, mode: 'replace' | 'add' | 'remove' | 'toggle' = 'replace') {
-        if (mode === 'replace') this.sel = new Set(ids)
-        else
-            for (const id of ids)
-                if (mode === 'remove' || (mode === 'toggle' && this.sel.has(id))) this.sel.delete(id)
-                else this.sel.add(id)
+    select(ids: Iterable<number>, mode: PickMode = 'replace') {
+        this.sel = this.picked(ids, mode)
         this.emit('select')
     }
     selectAll() {
@@ -192,10 +191,30 @@ export class Editor {
         const h = o.kind === 'note' && this.score.holds.get(o.hold)
         return h ? [h.start, ...h.mids, h.end] : [id]
     }
+    /** What would be selected after picking these. */
+    picked(ids: Iterable<number>, mode: PickMode): Set<number> {
+        if (mode === 'families') return new Set([...ids].flatMap((id) => this.family(id)))
+        const out = new Set(mode === 'replace' ? ids : this.sel)
+        if (mode === 'toggle-families') {
+            const seen = new Set<number>()
+            for (const id of ids) {
+                if (seen.has(id)) continue
+                const all = this.family(id)
+                const whole = all.every((x) => this.sel.has(x))
+                for (const x of all) {
+                    seen.add(x)
+                    if (whole) out.delete(x)
+                    else out.add(x)
+                }
+            }
+        } else if (mode !== 'replace')
+            for (const id of new Set(ids))
+                if (mode === 'remove' || (mode === 'toggle' && this.sel.has(id))) out.delete(id)
+                else out.add(id)
+        return out
+    }
     selectFamily(id: number, toggle: boolean) {
-        const all = this.family(id)
-        if (!toggle) this.select(all)
-        else this.select(all, all.every((x) => this.sel.has(x)) ? 'remove' : 'add')
+        this.select([id], toggle ? 'toggle-families' : 'families')
     }
     get selected(): Obj[] {
         return [...this.sel].map((id) => this.score.objs.get(id)!).filter(Boolean)

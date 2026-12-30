@@ -1,4 +1,4 @@
-import { Editor } from '../editor/editor'
+import { Editor, PickMode } from '../editor/editor'
 import { applyMod, giveSounds, Mod, STEPPING_MODS } from '../editor/mods'
 import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
 import { settings } from '../store/settings'
@@ -17,7 +17,7 @@ interface Spot {
 type Drag =
     | { kind: 'pending'; hit?: Obj }
     | { kind: 'move'; base: Score; anchor: number; from: Spot }
-    | { kind: 'box'; box: Box; add: boolean; mods: Mod[] }
+    | { kind: 'box'; box: Box; mode: PickMode; mods: Mod[] }
     | { kind: 'place' }
     | { kind: 'hold'; from: Spot; mods: Mod[] }
     | { kind: 'paste'; from: Spot }
@@ -37,6 +37,9 @@ export interface Hooks {
     message(key: string): void
 }
 
+const PICKS: [Mod, PickMode][] = [
+    ['sel-add', 'add'], ['sel-toggle', 'toggle'], ['sel-remove', 'remove'], ['sel-group', 'families'], ['sel-group-toggle', 'toggle-families'],
+]
 const SLOP = 8
 const DOUBLE_TAP = 320
 
@@ -55,6 +58,7 @@ export class TimelineInput {
     private drag?: Drag
     private touch = false
     private ctrl = false
+    private alt = false
     private pinch?: { y0: number; y: number; apart: Finger; gap0: number; mode: '' | 'scroll' | 'zoom'; zoom: number; anchorTick: number }
     /** The map is up and waits for the drag that it is meant for. */
     private mapped = false
@@ -150,10 +154,19 @@ export class TimelineInput {
         this.primary = e.pointerId
         this.start = this.last = p
         this.ctrl = e.ctrlKey || e.metaKey
+        this.alt = e.altKey
         this.begin(p)
         this.autoScroll()
     }
 
+    /** How presses pick things now, unless they simply select. Taps and boxes follow the same rule. */
+    private pickMode(box: boolean): PickMode | undefined {
+        const { mods } = this.editor
+        // The keys are MMW4A's
+        if (this.alt) return 'remove'
+        if (this.ctrl) return box ? 'add' : 'toggle'
+        return PICKS.find(([m]) => mods.has(m))?.[1]
+    }
     private begin(p: Finger) {
         const { editor, view } = this
         const gutter = view.inGutter(p.x)
@@ -186,7 +199,7 @@ export class TimelineInput {
         }
         const hit = view.hit(p.x, p.y, this.touch)
         this.drag = { kind: 'pending', hit }
-        if (hit || this.ctrl || editor.picking) return
+        if (hit || this.pickMode(true) || editor.picking) return
         if (editor.activeTool === 'select') {
             // Like MMW4A, a click moves the cursor right away, even when it turns into a box
             if (!this.touch && !view.playing && !editor.mods.size) this.seekTo(p)
@@ -230,8 +243,8 @@ export class TimelineInput {
             case 'pending': {
                 if (!far) return
                 const { hit } = drag
-                const boxing = this.ctrl || editor.mods.has('sel-box') || editor.mods.has('sel-toggle')
-                if (hit && !boxing && !editor.editMods.length) {
+                const mode = this.pickMode(true)
+                if (hit && !mode && !editor.editMods.length) {
                     if (!editor.sel.has(hit.id)) editor.select([hit.id])
                     this.drag = {
                         kind: 'move',
@@ -242,7 +255,7 @@ export class TimelineInput {
                     view.moving = true
                 } else {
                     const t = view.tickAt(this.start.y)
-                    this.drag = { kind: 'box', add: boxing, mods: editor.editMods, box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
+                    this.drag = { kind: 'box', mode: mode ?? 'replace', mods: mode ? [] : editor.editMods, box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
                 }
                 return this.update(p)
             }
@@ -254,6 +267,9 @@ export class TimelineInput {
             case 'box':
                 drag.box = { ...drag.box, x1: p.x, tick1: view.tickAt(p.y) }
                 view.box = drag.box
+                view.boxMode = drag.mode
+                // Shows what will be selected before the finger lifts
+                view.preview = drag.mods.length ? undefined : editor.picked(view.inBox(drag.box), drag.mode)
                 break
             case 'place':
             case 'hold':
@@ -302,7 +318,7 @@ export class TimelineInput {
         this.drag = undefined
         view.moving = view.scrolling = false
         this.finish(drag, e)
-        this.view.box = undefined
+        this.view.box = this.view.preview = undefined
         if (!this.editor.pasting) this.view.ghost = undefined
         this.view.invalidate()
     }
@@ -327,8 +343,8 @@ export class TimelineInput {
                     this.hooks.modUsed()
                     editor.apply(ids, drag.mods)
                 } else {
-                    if (drag.add) this.hooks.modUsed()
-                    editor.select(ids, drag.add ? 'add' : 'replace')
+                    if (drag.mode !== 'replace') this.hooks.modUsed()
+                    editor.select(ids, drag.mode)
                 }
                 return
             }
@@ -372,18 +388,15 @@ export class TimelineInput {
         const { editor } = this
         const now = performance.now()
         if (!hit) {
-            if (editor.mods.size || this.ctrl) return
+            if (editor.mods.size || this.ctrl || this.alt) return
             if (editor.sel.size) editor.select([])
             this.seekTo(this.last)
             return
         }
-        if (this.ctrl || editor.mods.has('sel-toggle') || editor.mods.has('sel-box')) {
+        const mode = this.pickMode(false)
+        if (mode) {
             this.hooks.modUsed()
-            return editor.select([hit.id], 'toggle')
-        }
-        if (editor.mods.has('sel-group') || editor.mods.has('sel-group-toggle')) {
-            this.hooks.modUsed()
-            return editor.selectFamily(hit.id, editor.mods.has('sel-group-toggle'))
+            return editor.select([hit.id], mode)
         }
         const mods = editor.editMods.filter((m) => !STEPPING_MODS.has(m) || !this.stepped.has(m + hit.id))
         if (editor.editMods.length) {
@@ -410,7 +423,7 @@ export class TimelineInput {
         this.view.moving = this.view.scrolling = false
         this.drag = undefined
         this.primary = undefined
-        this.view.box = undefined
+        this.view.box = this.view.preview = undefined
         if (!this.editor.pasting) this.view.ghost = undefined
         this.view.invalidate()
     }

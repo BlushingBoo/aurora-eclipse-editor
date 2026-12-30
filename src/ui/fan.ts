@@ -1,5 +1,6 @@
 import { glyph, GlyphName } from './glyphs'
 import { h } from './dom'
+import { uiScale } from './scale'
 
 export interface Choice {
     id: string
@@ -22,6 +23,8 @@ export interface FanOptions {
     aligned?: boolean
     /** At the bottom of the screen, every row starts as far to the side as it can instead of around the middle. */
     lean?: boolean
+    /** The inner row spans the half circle around the button. */
+    half?: boolean
     /** Four choices around the finger, picked by direction: up, left, down, right. A fifth sits between up and left. */
     cross?: boolean
     /** The finger slides over a choice, or off all of them. */
@@ -43,12 +46,12 @@ export interface FanOptions {
     side: 'left' | 'right'
 }
 
-const ORB = 50
-const GAP = 60
-const FIRST = 84
-const REACH = 40
-const CROSS = 58
-const CORNER = 64
+// All of these shrink with the buttons on small screens
+let [ORB, GAP, FIRST, REACH, CROSS, CORNER, UNIT] = [50, 60, 84, 40, 58, 64, 1]
+const fitScreen = () => {
+    UNIT = uiScale()
+    ;[ORB, GAP, FIRST, REACH, CROSS, CORNER] = [50, 60, 84, 40, 58, 64].map((v) => v * UNIT)
+}
 
 /** Pictures stay loaded, so a fan never opens with empty orbs. */
 const kept = new Map<string, HTMLImageElement>()
@@ -224,6 +227,7 @@ export class Fan {
         closeFans()
         openFan = this
         this.el.classList.add('open')
+        fitScreen()
         const rows = this.o.rows()
         this.near = false
         this.layer = h('div', { className: 'fan-layer' })
@@ -276,16 +280,16 @@ export class Fan {
         // Each row of choices gets its own column, a little tighter if need be. Where even
         // that does not fit, the columns are filled one after the other
         const longest = Math.max(...rows.map((r) => r.length))
-        const tight = Math.min(66, (innerHeight - 16) / longest)
-        const whole = tight >= 56
-        const step = whole ? tight : 66
+        const tight = Math.min(66 * UNIT, (innerHeight - 16) / longest)
+        const whole = tight >= 56 * UNIT
+        const step = whole ? tight : 66 * UNIT
         const per = Math.max(3, Math.floor((innerHeight - 16) / step))
         const count = rows.flat().length
         const cols = whole ? rows.map((r) => r.length) : Array.from({ length: Math.ceil(count / per) }, () => per)
         return cols.flatMap((size, col) => Array.from({ length: size }, (_, row) => [col, row, size])).slice(0, count).map(([col, row, size]): [number, number] => {
-            const bow = Math.sin(((row + 0.5) / size) * Math.PI) * 26
+            const bow = Math.sin(((row + 0.5) / size) * Math.PI) * 26 * UNIT
             const edge = sign > 0 ? r.right : r.left
-            return [edge + sign * (28 + col * 76 + bow), innerHeight / 2 - 6 + (row - (size - 1) / 2) * step]
+            return [edge + sign * ((28 + col * 76) * UNIT + bow), innerHeight / 2 - 6 + (row - (size - 1) / 2) * step]
         })
     }
     /**
@@ -345,6 +349,18 @@ export class Fan {
                 ),
             )
         } else for (const row of rows) {
+            if (this.o.half && row === rows[0]) {
+                const a0 = low ? 180 : 90
+                radius = Math.max(radius, GAP / 2 / Math.sin(Math.PI / 2 / (row.length - 1)))
+                placed.push(
+                    row.map((_, i) => {
+                        const a = ((a0 - (180 * i) / (row.length - 1)) * Math.PI) / 180
+                        return [c.x + Math.cos(a) * radius * sign, c.y - Math.sin(a) * radius]
+                    }),
+                )
+                radius += GAP + 6
+                continue
+            }
             // Choices sit side by side; only a long row uses the whole sweep
             const gaps = row.length - 1
             // The sweep ends where the screen does, so no two choices get pushed together there
