@@ -40,7 +40,8 @@ const SLOP = 8
 const DOUBLE_TAP = 320
 
 /**
- * One finger (or the left button) edits, two fingers scroll time. Nothing is
+ * One finger (or the left button) edits, two fingers scroll time and three race
+ * through the whole chart on a map. Nothing is
  * committed before the finger lifts, so a second finger can still turn the
  * gesture into a scroll without leaving a note behind.
  */
@@ -53,6 +54,8 @@ export class TimelineInput {
     private touch = false
     private ctrl = false
     private scrolling?: { y: number; gap: number; travel: number; mode: '' | 'scroll' | 'zoom'; zoom: number; gap0: number; anchorTick: number }
+    /** Three fingers. `shift` evens out the jump of their middle when one comes or goes. */
+    private racing?: { y0: number; y: number; shift: number; from: number; end: number }
     private velocity = 0
     private lastTap = { time: 0, id: -1 }
     private frame = 0
@@ -111,7 +114,12 @@ export class TimelineInput {
         this.fingers.set(e.pointerId, p)
         ;(document.activeElement as HTMLElement | null)?.blur?.()
 
-        if (this.fingers.size >= 2) {
+        if (this.racing) return this.steadyRace()
+        if (this.fingers.size >= 3) {
+            this.cancel()
+            return this.beginRace()
+        }
+        if (this.fingers.size === 2) {
             this.cancel()
             this.beginScroll()
             return
@@ -190,6 +198,7 @@ export class TimelineInput {
         }
         if (!this.fingers.has(e.pointerId)) return
         this.fingers.set(e.pointerId, p)
+        if (this.racing) return this.updateRace()
         if (this.scrolling) return this.updateScroll()
         if (e.pointerId !== this.primary) return
         this.last = p
@@ -248,6 +257,12 @@ export class TimelineInput {
 
     private up(e: PointerEvent, cancelled = false) {
         const known = this.fingers.delete(e.pointerId)
+        if (this.racing) {
+            if (this.fingers.size) return this.steadyRace()
+            this.racing = this.view.map = undefined
+            this.view.canvas.classList.remove('mapped')
+            return this.view.invalidate()
+        }
         if (this.scrolling) {
             if (!this.fingers.size) {
                 const fling = this.scrolling.mode === 'scroll' && performance.now() - this.moveTime < 60
@@ -467,6 +482,29 @@ export class TimelineInput {
         }
         s.y = y
         this.moveTime = now
+    }
+    private get middle() {
+        const all = [...this.fingers.values()]
+        return all.reduce((sum, f) => sum + f.y, 0) / all.length
+    }
+    private beginRace() {
+        this.scrolling = undefined
+        const y = this.middle
+        this.racing = { y0: y, y, shift: 0, from: this.view.scroll, end: Math.max(this.view.last, this.view.scroll) }
+    }
+    private steadyRace() {
+        const r = this.racing!
+        r.shift = r.y - this.middle
+    }
+    private updateRace() {
+        const { view } = this
+        const r = this.racing!
+        r.y = this.middle + r.shift
+        if (!view.map && Math.abs(r.y - r.y0) < SLOP) return
+        view.map = { end: r.end }
+        view.canvas.classList.add('mapped')
+        // Three fingers cannot get their middle to the very edge
+        view.scrollTo(view.dragScroll(r.from, r.y0, r.y, r.end, view.height * 0.15))
     }
     zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
         const following = this.view.playing && settings.followCursor && Math.abs(this.view.y(this.editor.cursor) - this.view.anchorY) < 40

@@ -52,6 +52,8 @@ export class TimelineView {
     moving = false
     /** A gutter is being dragged. */
     scrolling = false
+    /** Three fingers are racing through the chart, up to this tick. */
+    map?: { end: number }
 
     private rows: Obj[] = []
     private score?: Score
@@ -107,10 +109,18 @@ export class TimelineView {
     }
     /** Where the chart or the song ends, whichever is later, with room to go on charting. */
     get end() {
+        return Math.max(this.songEnd, this.rows[this.rows.length - 1]?.tick ?? 0) + Math.max(3840, (this.height / this.pxPerTick) * 0.75)
+    }
+    private get songEnd() {
         this.index()
         const { timing, score } = this.editor
-        const song = this.peaks ? timing.toTick(this.peaks.data.length / this.peaks.perSec + score.musicOffset / 1000) : 0
-        return Math.max(song, this.rows[this.rows.length - 1]?.tick ?? 0) + Math.max(3840, (this.height / this.pxPerTick) * 0.75)
+        return this.peaks ? timing.toTick(this.peaks.data.length / this.peaks.perSec + score.musicOffset / 1000) : 0
+    }
+    /** The end of the song or the last note, whichever is later. */
+    get last() {
+        const song = this.songEnd
+        for (let i = this.rows.length - 1; i >= 0; i--) if (this.rows[i].kind === 'note') return Math.max(song, this.rows[i].tick)
+        return song
     }
     /** Whether a point is on the gutters, which scroll like a scroll bar. They are thin, so a finger may land a little beside them. */
     inGutter(x: number, touch: boolean) {
@@ -121,8 +131,8 @@ export class TimelineView {
      * Where the view goes when a gutter is dragged from one height to another. The
      * top is the end of the chart and the bottom its start, wherever the drag began.
      */
-    dragScroll(from: number, y0: number, y: number, end: number) {
-        const room = Math.max(60, y < y0 ? y0 - 4 : this.height - 4 - y0)
+    dragScroll(from: number, y0: number, y: number, end: number, margin = 4) {
+        const room = Math.max(60, y < y0 ? y0 - margin : this.height - margin - y0)
         const part = Math.min(1, Math.abs(y - y0) / room)
         return from + ((y < y0 ? Math.max(end, from) : this.lowest) - from) * part
     }
@@ -291,6 +301,7 @@ export class TimelineView {
         this.drawBounds()
         if (this.box) this.drawBox(this.box)
         this.drawScrollMark()
+        if (this.map) this.drawMap(this.map.end)
     }
 
     private drawBackground() {
@@ -690,6 +701,94 @@ export class TimelineView {
         }
     }
 
+    /** The whole chart at a glance: how busy it is, its waypoints and the part in view. */
+    private drawMap(end: number) {
+        const { ctx, width, height, editor } = this
+        const { timing } = editor
+        const pad = 16
+        const y = (tick: number) => height - pad - (Math.min(end, Math.max(0, tick)) / Math.max(1, end)) * (height - pad * 2)
+        ctx.fillStyle = '#0a0d14d2'
+        ctx.fillRect(0, 0, width, height)
+
+        // Notes per strip of the chart
+        const [x0, track] = [12, Math.min(72, Math.max(40, width * 0.13))]
+        const strip = 4
+        const busy = new Array<number>(Math.ceil(height / strip)).fill(0)
+        const points: Extract<Obj, { kind: 'wp' }>[] = []
+        for (const o of this.rows) {
+            if (o.kind === 'wp' && o.tick <= end) points.push(o)
+            else if (o.kind === 'note') busy[Math.floor(y(o.tick) / strip)]++
+        }
+        const most = Math.max(1, ...busy)
+        ctx.fillStyle = '#ffffff14'
+        round(ctx, x0, pad - 6, track, height - pad * 2 + 12, 6)
+        ctx.fill()
+        ctx.fillStyle = '#7fb2ff'
+        busy.forEach((n, i) => {
+            const w = (n / most) * (track - 8)
+            if (n) ctx.fillRect(x0 + (track - w) / 2, i * strip, w, strip - 1)
+        })
+
+        // The part in view
+        const [top, bottom] = [y(this.tickAt(0)), y(this.tickAt(height))]
+        const h = Math.max(10, bottom - top)
+        const at = Math.min(height - pad + 4 - h, Math.max(pad - 4, (top + bottom - h) / 2))
+        round(ctx, x0 - 4, at, track + 8, h, 5)
+        ctx.fillStyle = '#ffffff30'
+        ctx.fill()
+        ctx.strokeStyle = '#fff'
+        ctx.lineWidth = 2
+        ctx.stroke()
+
+        // The waypoint whose section is in view stands out
+        const current = points.reduce<Obj | undefined>((a, o) => (o.tick <= this.scroll + 1 ? o : a), undefined)
+        const row = Math.min(24, Math.max(15, (height - pad) / Math.max(1, points.length)))
+        const x = x0 + track + 26
+        const seconds = Math.max(0, timing.toSec(this.scroll))
+        const place = `${Math.floor(timing.measureAt(this.scroll))}`
+        const time = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+        ctx.textBaseline = 'middle'
+        ctx.textAlign = 'right'
+        ctx.fillStyle = '#fff'
+        ctx.font = `700 26px ${FONT}`
+        ctx.fillText(time, width - 14, height / 2 - 12)
+        ctx.fillStyle = '#ffffffb0'
+        ctx.font = `600 15px ${FONT}`
+        ctx.fillText(place, width - 14, height / 2 + 14)
+        ctx.textAlign = 'left'
+        const spots = spread(points.map((o) => y(o.tick)), row, row / 2 + 1, height - row / 2 - 1, points.indexOf(current as (typeof points)[0]))
+        points.forEach((o, i) => {
+            const lit = o === current
+            const from = y(o.tick)
+            ctx.strokeStyle = ctx.fillStyle = TIMING_COLOR.wp
+            ctx.globalAlpha = lit ? 1 : 0.75
+            ctx.lineWidth = lit ? 2.5 : 1.5
+            ctx.beginPath()
+            ctx.moveTo(x0, from)
+            ctx.lineTo(x0 + track + 6, from)
+            const to = spots[i]
+            if (to !== undefined) ctx.lineTo(x - 6, to)
+            ctx.stroke()
+            if (to === undefined) return
+            ctx.font = `${lit ? 700 : 600} ${Math.min(15, row - 3)}px ${FONT}`
+            const name = this.fit(o.name || '—', width - x - 90)
+            if (lit) {
+                round(ctx, x - 6, to - row / 2 + 1, ctx.measureText(name).width + 14, row - 2, 5)
+                ctx.fill()
+                ctx.fillStyle = '#10141b'
+            }
+            ctx.fillText(name, x + 1, to + 0.5)
+        })
+        ctx.globalAlpha = 1
+    }
+    private fit(text: string, room: number) {
+        const { ctx } = this
+        if (ctx.measureText(text).width <= room) return text
+        let chars = [...text]
+        while (chars.length > 1 && ctx.measureText(chars.join('') + '…').width > room) chars = chars.slice(0, -1)
+        return chars.join('') + '…'
+    }
+
     /** Arrows at the edges for what is dragged or pasted out of sight, as in MMW4A's drawDragBoundIndicators. */
     private drawBounds() {
         const { editor, ctx } = this
@@ -748,4 +847,27 @@ export const fraction = (v: number) => {
 const round = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
     c.beginPath()
     c.roundRect(x, y, w, h, r)
+}
+
+/**
+ * Moves labels apart that would overlap, given from the bottom of the screen up. When
+ * there are more than fit, some get no place, but never the one to `keep`.
+ */
+export const spread = (at: number[], size: number, top: number, bottom: number, keep = -1): (number | undefined)[] => {
+    const fits = Math.max(1, Math.floor((bottom - top) / size + 1e-6) + 1)
+    let chosen = at.map((_, i) => i)
+    if (at.length > fits) {
+        const every = at.length / fits
+        chosen = Array.from({ length: fits }, (_, i) => Math.floor(i * every))
+        if (keep >= 0 && !chosen.includes(keep)) {
+            const near = chosen.reduce((a, c, i) => (Math.abs(c - keep) < Math.abs(chosen[a] - keep) ? i : a), 0)
+            chosen[near] = keep
+        }
+    }
+    const out: (number | undefined)[] = at.map(() => undefined)
+    let limit = bottom
+    for (const i of chosen) limit = (out[i] = Math.min(at[i], limit)) - size
+    limit = top
+    for (const i of [...chosen].reverse()) limit = (out[i] = Math.max(out[i]!, limit)) + size
+    return out
 }
