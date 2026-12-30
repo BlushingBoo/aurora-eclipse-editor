@@ -580,6 +580,8 @@ export class SongEditor {
             this.dirty = true
         }
         c.oncontextmenu = (e) => e.preventDefault()
+        // Keeps Chrome from moving touches near the edge to a button next door
+        c.onclick = () => {}
         c.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false })
         c.onpointerdown = (e) => {
             if (e.button) return

@@ -23,8 +23,8 @@ export interface Ghost {
 }
 
 const PX_PER_BEAT = 96
-/** Room under the first line, enough for the cursor's tab. */
-const START_MARGIN = 30
+/** Room under the first line, enough for the cursor's marker. */
+const START_MARGIN = 20
 /** Colors of MMW4A's connector sprites. */
 const CONNECTOR: Record<Sfx, string> = {
     0: 'rgb(135 255 119 / 0.39)',
@@ -50,6 +50,8 @@ export class TimelineView {
     playing = false
     /** The selection is being dragged. */
     moving = false
+    /** The scroll bar is held or under the mouse. */
+    barLit = false
 
     private rows: Obj[] = []
     private score?: Score
@@ -74,6 +76,23 @@ export class TimelineView {
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         this.invalidate()
     }
+    /** Strip on both sides of the lanes that the ruler lines reach into. */
+    get gutter() {
+        return Math.round(Math.min(30, Math.max(14, this.width * 0.03)))
+    }
+    /** Width of the scroll bar at the right edge. */
+    get bar() {
+        return this.width < 600 ? 10 : 14
+    }
+    get left() {
+        return this.gutter
+    }
+    get right() {
+        return this.width - this.gutter - this.bar
+    }
+    get center() {
+        return (this.left + this.right) / 2
+    }
     get anchorY() {
         return this.height * 0.75
     }
@@ -82,10 +101,37 @@ export class TimelineView {
      * chart it stays higher up, so the space before the first measure is not wasted.
      */
     get scroll() {
-        return Math.max(this.wanted, (this.height - START_MARGIN - this.anchorY) / this.pxPerTick)
+        return Math.max(this.wanted, this.lowest)
     }
     set scroll(tick: number) {
         this.wanted = tick
+    }
+    private get lowest() {
+        return (this.height - START_MARGIN - this.anchorY) / this.pxPerTick
+    }
+    /** Where the chart or the song ends, whichever is later, with room to go on charting. */
+    private get end() {
+        this.index()
+        const { timing, score } = this.editor
+        const song = this.peaks ? timing.toTick(this.peaks.data.length / this.peaks.perSec + score.musicOffset / 1000) : 0
+        return Math.max(song, this.rows[this.rows.length - 1]?.tick ?? 0) + Math.max(3840, (this.height / this.pxPerTick) * 0.75)
+    }
+    /** The scroll bar's handle, and how far it stands for. */
+    scrollBar(end = Math.max(this.end, this.scroll)) {
+        const from = this.lowest
+        const range = Math.max(1, end - from)
+        const track = this.height - 6
+        const size = Math.max(32, (track * (this.height / this.pxPerTick)) / (range + this.height / this.pxPerTick))
+        const y = 3 + (track - size) * (1 - (this.scroll - from) / range)
+        /** The scroll position that puts the top of the handle at a height. */
+        const at = (top: number) => from + range * (1 - Math.min(1, Math.max(0, (top - 3) / (track - size))))
+        return { y, size, end, at }
+    }
+    /** What part of the view a point is in. */
+    zone(x: number, touch: boolean): 'bar' | 'gutter' | 'lanes' {
+        // The bar is thin, so a finger may land a little beside it
+        if (x > this.width - this.bar - (touch ? 6 : 1)) return 'bar'
+        return x < this.left || x > this.right ? 'gutter' : 'lanes'
     }
     get pxPerTick() {
         return (PX_PER_BEAT * settings.zoom) / 480
@@ -93,7 +139,7 @@ export class TimelineView {
     /** Width of the smallest column on screen: a lane, or half of one. */
     get column() {
         const span = this.editor.maxLane * 2
-        return this.width / (settings.sublanes ? span * 2 + 1 : span + 1)
+        return (this.right - this.left) / (settings.sublanes ? span * 2 + 1 : span + 1)
     }
     /** Width between two whole lanes. */
     get laneWidth() {
@@ -104,13 +150,13 @@ export class TimelineView {
         return Math.min(64, Math.max(20, this.column)) * settings.noteSize
     }
     x(lane: number) {
-        return this.width / 2 + lane * this.laneWidth
+        return this.center + lane * this.laneWidth
     }
     y(tick: number) {
         return this.anchorY - (tick - this.scroll) * this.pxPerTick
     }
     laneAt(x: number) {
-        return (x - this.width / 2) / this.laneWidth
+        return (x - this.center) / this.laneWidth
     }
     tickAt(y: number) {
         return this.scroll + (this.anchorY - y) / this.pxPerTick
@@ -251,6 +297,7 @@ export class TimelineView {
         this.drawCursor()
         this.drawBounds()
         if (this.box) this.drawBox(this.box)
+        this.drawScrollBar()
     }
 
     private drawBackground() {
@@ -283,6 +330,9 @@ export class TimelineView {
             ctx.fillRect(Math.floor(x), 0, Math.ceil(this.column) + 1, height)
         }
         ctx.globalAlpha = 1
+        ctx.fillStyle = '#0d1016b0'
+        ctx.fillRect(0, 0, this.left, height)
+        ctx.fillRect(this.right, 0, this.width - this.right, height)
     }
 
     private drawWaveform() {
@@ -298,14 +348,14 @@ export class TimelineView {
             const i1 = Math.floor((timing.toSec(this.tickAt(y)) - offset) * perSec)
             let peak = 0
             for (let i = Math.max(0, i0); i <= i1 && i < data.length; i++) peak = Math.max(peak, data[i])
-            if (peak > 0.003) ctx.fillRect(this.width / 2 - half * peak, y, half * 2 * peak, 1)
+            if (peak > 0.003) ctx.fillRect(this.center - half * peak, y, half * 2 * peak, 1)
             i0 = i1
         }
         ctx.globalAlpha = 1
     }
 
     private drawGrid() {
-        const { ctx, width, height } = this
+        const { ctx, height } = this
         const { timing } = this.editor
         const c = settings.colors
         const top = this.tickAt(0)
@@ -320,11 +370,24 @@ export class TimelineView {
             const end = timing.measureToTick(measure + 1)
             const beat = (4 / timing.sigAt(start).den) * 480
             if (step * this.pxPerTick > 4) {
+                // As in MMW4A, the finer the fraction of the beat, the shorter and fainter its line
+                const fractions = new Map<number, number[]>()
+                for (let t = start + step; t < end - 1; t += step) {
+                    const n = fraction(((t - start) % beat) / beat)
+                    if (n > 1) fractions.set(n, [...(fractions.get(n) ?? []), t])
+                }
                 ctx.strokeStyle = c.divider
-                ctx.globalAlpha = 0.75
-                ctx.beginPath()
-                for (let t = start + step; t < end - 1; t += step) this.line(t)
-                ctx.stroke()
+                for (const [n, ticks] of fractions) {
+                    const size = 1 / Math.sqrt(n)
+                    ctx.globalAlpha = 1.2 * size
+                    ctx.beginPath()
+                    for (const t of ticks) this.line(t, 0)
+                    ctx.stroke()
+                    ctx.globalAlpha = Math.min(1, 1.2 * size + 0.3)
+                    ctx.beginPath()
+                    for (const t of ticks) this.rule(t, size)
+                    ctx.stroke()
+                }
             }
             ctx.strokeStyle = c.beat
             ctx.globalAlpha = 0.6
@@ -339,21 +402,32 @@ export class TimelineView {
             ctx.lineWidth = 1
             const y = this.y(start) - 2
             ctx.fillStyle = '#000a'
-            ctx.fillText(String(measure), 5, y + 1)
+            ctx.fillText(String(measure), this.left + 4, y + 1)
             ctx.fillStyle = '#ffffffd0'
-            ctx.fillText(String(measure), 4, y)
+            ctx.fillText(String(measure), this.left + 3, y)
         }
         // Nothing can be placed before the chart starts
         const zero = this.y(0)
         if (zero < height) {
             ctx.fillStyle = '#000a'
-            ctx.fillRect(0, zero + 1, width, height - zero)
+            ctx.fillRect(this.left, zero + 1, this.right - this.left, height - zero)
         }
     }
-    private line(tick: number) {
+    /** A line across the lanes that goes on into the gutters, all the way unless told otherwise. */
+    private line(tick: number, reach = 1) {
         const y = Math.round(this.y(tick)) + 0.5
-        this.ctx.moveTo(0, y)
-        this.ctx.lineTo(this.width, y)
+        this.ctx.moveTo(this.left - this.gutter * reach, y)
+        this.ctx.lineTo(this.right + this.gutter * reach, y)
+    }
+    /** Only the parts of a line in the gutters. */
+    private rule(tick: number, reach: number) {
+        const y = Math.round(this.y(tick)) + 0.5
+        const { ctx, left, right } = this
+        const length = Math.round(this.gutter * reach)
+        ctx.moveTo(left - length, y)
+        ctx.lineTo(left, y)
+        ctx.moveTo(right, y)
+        ctx.lineTo(right + length, y)
     }
 
     private drawHold(chain: Note[], alpha: number) {
@@ -499,9 +573,9 @@ export class TimelineView {
         // The two rightmost lanes sit side by side, so their chips must fit a lane
         const tight = o.kind !== 'wp' && this.laneWidth < 44
         ctx.font = `600 ${tight ? 10 : 12}px ${FONT}`
-        const w = Math.min(this.width - 4, Math.max(tight ? this.laneWidth - 2 : 0, ctx.measureText(text).width + (tight ? 6 : 12)))
+        const w = Math.min(this.right - this.left - 4, Math.max(tight ? this.laneWidth - 2 : 0, ctx.measureText(text).width + (tight ? 6 : 12)))
         const x = o.kind === 'wp' ? this.x(o.lane) - Math.min(w / 2, this.column / 2) : this.x(o.lane) - w / 2
-        return { text, w, x: Math.min(this.width - w - 1, Math.max(1, x)) }
+        return { text, w, x: Math.min(this.right - w - 1, Math.max(this.left + 1, x)) }
     }
     private drawTiming(o: Obj) {
         const { ctx } = this
@@ -512,8 +586,8 @@ export class TimelineView {
         ctx.globalAlpha = 0.6
         ctx.lineWidth = 1.5
         ctx.beginPath()
-        ctx.moveTo(0, y)
-        ctx.lineTo(this.width, y)
+        ctx.moveTo(this.left, y)
+        ctx.lineTo(this.right, y)
         ctx.stroke()
         ctx.globalAlpha = 1
         ctx.fillStyle = '#10141bd9'
@@ -571,45 +645,50 @@ export class TimelineView {
         ctx.lineWidth = 1.5
         ctx.beginPath()
         ctx.moveTo(0, this.y(tick))
-        ctx.lineTo(this.width, this.y(tick))
+        ctx.lineTo(this.right + this.gutter, this.y(tick))
         ctx.stroke()
         ctx.globalAlpha = 1
     }
 
     get handleY() {
-        return Math.min(this.height - 24, Math.max(2, this.y(this.editor.cursor)))
+        return Math.min(this.height - 11, Math.max(11, this.y(this.editor.cursor)))
     }
     private drawCursor() {
-        const { ctx, width } = this
+        const { ctx, left, right } = this
         const y = this.y(this.editor.cursor)
         ctx.strokeStyle = '#ff5d5d'
         ctx.lineWidth = 2
         ctx.beginPath()
-        ctx.moveTo(0, y)
-        ctx.lineTo(width, y)
+        ctx.moveTo(left, y)
+        ctx.lineTo(right, y)
         ctx.stroke()
-        // The tab stays on screen, so the cursor can always be grabbed
+        // The marker stays on screen, so the cursor can always be grabbed. Out of sight, it points the way
         const h = this.handleY
-        const away = Math.abs(h - y) > 1
+        const way = Math.sign(Math.round(y - h))
+        const w = Math.min(16, this.gutter - 1)
         ctx.fillStyle = '#ff5d5d'
-        ctx.globalAlpha = away ? 0.75 : 1
-        // It hangs below the line, clear of the chips that sit on it
+        ctx.globalAlpha = way ? 0.75 : 1
         ctx.beginPath()
-        ctx.moveTo(width, h)
-        ctx.lineTo(width - 26, h)
-        ctx.lineTo(width - 15, h + 22)
-        ctx.lineTo(width, h + 22)
-        ctx.fill()
-        if (away) {
-            ctx.fillStyle = '#fff'
-            const d = y < h ? -1 : 1
-            ctx.beginPath()
-            ctx.moveTo(width - 13, h + 11 - 3 * d)
-            ctx.lineTo(width - 5, h + 11 - 3 * d)
-            ctx.lineTo(width - 9, h + 11 + 4 * d)
-            ctx.fill()
+        if (way) {
+            ctx.moveTo(left - w - 1, h - 6 * way)
+            ctx.lineTo(left - 1, h - 6 * way)
+            ctx.lineTo(left - 1 - w / 2, h + 7 * way)
+        } else {
+            ctx.moveTo(left - w, h - 8)
+            ctx.lineTo(left, h)
+            ctx.lineTo(left - w, h + 8)
         }
+        ctx.fill()
         ctx.globalAlpha = 1
+    }
+    private drawScrollBar() {
+        const { ctx, width, height, bar } = this
+        const { y, size } = this.scrollBar()
+        ctx.fillStyle = '#11132a'
+        ctx.fillRect(width - bar, 0, bar, height)
+        ctx.fillStyle = this.barLit ? '#8f9be0' : '#4b5490'
+        round(ctx, width - bar + 2, y, bar - 4, size, (bar - 4) / 2)
+        ctx.fill()
     }
 
     /** Arrows at the edges for what is dragged or pasted out of sight, as in MMW4A's drawDragBoundIndicators. */
@@ -660,6 +739,12 @@ export const noteSprite = (n: Note) =>
     : n.role === 'tap' ? 'timeline_tap'
     : n.role === 'start' ? 'timeline_hold_start'
     : 'timeline_hold_step_normal'
+
+/** Which part of a beat a point is: 2 for halves, 3 for thirds, 1 for the beat itself. */
+export const fraction = (v: number) => {
+    for (let n = 1; n <= 48; n++) if (Math.abs(v * n - Math.round(v * n)) < 1e-6 * n) return n
+    return 48
+}
 
 const round = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
     c.beginPath()

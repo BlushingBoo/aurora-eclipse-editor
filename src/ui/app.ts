@@ -116,7 +116,7 @@ export class App {
             this.view.invalidate()
         })
         addEventListener('resize', () => this.layout())
-        new ResizeObserver(() => this.view.resize()).observe(this.canvas)
+        new ResizeObserver(() => this.resizeView()).observe(this.canvas)
         addEventListener('keydown', (e) => this.key(e))
         addEventListener('keyup', (e) => this.keyUp(e))
         addEventListener('blur', () => this.dropKeys())
@@ -416,7 +416,11 @@ export class App {
         this.root.className = bottom ? 'bottom' : 'rails'
         closeFans()
         this.layoutStage()
+        this.resizeView()
+    }
+    private resizeView() {
         this.view.resize()
+        this.statusEl.style.left = this.view.left + 5 + 'px'
     }
     layoutStage() {
         const float = settings.pvFloating && this.showing === 'timeline'
