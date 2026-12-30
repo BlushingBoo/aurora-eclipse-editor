@@ -91,3 +91,11 @@ test('charts of today are not mistaken for old ones', () => {
     expect(isOldEditor({ bgmOffset: 0, entities: [{ archetype: 'TapNote', name: '1', data: [r('group', 'gdefault'), v('#BEAT', 1), v('lane', 0)] }] })).toBe(false)
     expect(isOldEditor({ bgmOffset: 0, entities: [] })).toBe(false)
 })
+test('sideways jumps of old holds keep their direction', () => {
+    const jump: N[] = [[1, 0], [2, 4], [2, 3, 'anchor'], [3, 1, 'anchor'], [3, -1], [4, 2, 'anchor'], [4, 3, 'anchor'], [5, 0]]
+    const s = readLevel(fromOldEditor(old([{ group: 0, notes: jump }], 16)))
+    const h = [...s.holds.values()][0]
+    const chain = [h.start, ...h.mids, h.end].map((id) => s.objs.get(id) as Note)
+    expect(chain.map((n) => n.lane)).toEqual(jump.map((n) => n[1]))
+    expect(chain.map((n) => n.tick)).toEqual([480, 960, 961, 1439, 1440, 1920, 1920, 2400])
+})

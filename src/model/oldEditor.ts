@@ -50,5 +50,39 @@ export const fromOldEditor = (level: LevelData): LevelData => {
         }
         return out
     })
+    keepJumps(entities)
     return { ...level, entities }
+}
+
+/**
+ * Holds could jump sideways through several notes of one moment, in any order. Now those
+ * are always taken from left to right, here as in MMW4A, which would bend other jumps.
+ * So their hidden notes step aside by a tick each, which nobody can see.
+ */
+const keepJumps = (entities: Entity[]) => {
+    const notes = new Map(entities.filter((e) => NOTE_ARCHETYPES.has(e.archetype)).map((e) => [e.name!, e]))
+    const after = new Map(entities.filter((e) => e.archetype === 'HoldConnector').map((e) => [ref(e, 'head'), ref(e, 'tail')]))
+    const tails = new Set(after.values())
+    const tick = (e: Entity) => Math.round(num(e, '#BEAT', 0) * TICKS_PER_BEAT)
+    const hidden = (e: Entity) => e.archetype === 'IgnoredNote'
+    for (const start of after.keys()) {
+        if (tails.has(start)) continue
+        const chain: Entity[] = []
+        for (let n: string | undefined = start; n && notes.has(n) && !chain.includes(notes.get(n)!); n = after.get(n)) chain.push(notes.get(n)!)
+        for (let from = 0, to; from < chain.length; from = to) {
+            const now = tick(chain[from])
+            for (to = from + 1; to < chain.length && tick(chain[to]) === now; ) to++
+            const run = chain.slice(from, to)
+            if (run.every((e, i) => !i || num(e, 'lane', 0) >= num(run[i - 1], 'lane', 0))) continue
+            // Notes that are played stay where they are
+            const first = Math.max(0, run.findIndex((e) => !hidden(e)))
+            const last = run.findLastIndex((e) => !hidden(e))
+            const room = Math.min(from ? now - tick(chain[from - 1]) : Infinity, to < chain.length ? tick(chain[to]) - now : Infinity)
+            if (room <= run.length) continue
+            run.forEach((e, i) => {
+                const by = i < first ? i - first : i > Math.max(first, last) ? i - Math.max(first, last) : 0
+                if (by) e.data = (e.data as { name: string }[]).map((d) => (d.name === '#BEAT' ? { ...d, value: (now + by) / TICKS_PER_BEAT } : d))
+            })
+        }
+    }
 }
