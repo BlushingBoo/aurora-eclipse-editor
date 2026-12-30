@@ -507,14 +507,20 @@ export class TimelineInput {
         if (!s.mode) {
             // How far the fingers moved against each other, in whatever direction they lie
             const { x: dx, y: dy } = this.apart
-            const spread = settings.pinchZoom ? Math.hypot(dx - s.apart.x, dy - s.apart.y) : 0
+            const spread = Math.hypot(dx - s.apart.x, dy - s.apart.y)
             const travel = Math.abs(y - s.y0)
             // Moving only one of the two fingers is a pinch too: the gap then changes twice as fast as the middle
-            if (spread > 20 && spread > travel * 1.5) {
+            const zooming = spread > travel * 1.5
+            // Switched off long ago or by accident, it would just seem broken
+            if (!settings.pinchZoom && zooming && spread > 40 && !this.pinchTold) {
+                this.pinchTold = true
+                this.hooks.message('web_pinch_off')
+            }
+            if (settings.pinchZoom && spread > 20 && zooming) {
                 s.mode = 'zoom'
                 s.gap0 = gap
                 s.anchorTick = this.view.tickAt(y)
-            } else if (travel > 6 && spread < travel * 1.5) s.mode = 'scroll'
+            } else if (travel > 6 && !(settings.pinchZoom && zooming)) s.mode = 'scroll'
         }
         if (s.mode === 'zoom') this.zoomTo((s.zoom * gap) / s.gap0, y, s.anchorTick)
         else if (s.mode) {
@@ -522,6 +528,7 @@ export class TimelineInput {
             s.y = y
         }
     }
+    private pinchTold = false
     /** Moves the chart along with a finger. */
     private follow(dy: number) {
         const now = performance.now()
