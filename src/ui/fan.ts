@@ -31,10 +31,6 @@ export interface FanOptions {
     hover?: (id?: string) => void
     /** The finger lifts on a choice, or taps it in a fan that was left open. */
     choose: (id: string, tapped: boolean) => void
-    /** What the button itself stands for: held like a choice while the finger rests on it. A tap then never leaves the fan open. */
-    rest?: string
-    /** The finger comes down on the button. */
-    press?: () => void
     /** The button was tapped without sliding. Return true when that was handled. */
     tap?: () => boolean
     /** The button was tapped twice in a row. */
@@ -124,10 +120,8 @@ export class Fan {
         this.pressed = performance.now()
         this.moved = false
         this.second = this.isTwice()
-        this.o.press?.()
         this.open()
         this.o.hold?.(true)
-        if (this.o.rest) this.o.hover?.(this.o.rest)
     }
     private move(e: PointerEvent) {
         if (e.pointerId !== this.pointer) return
@@ -145,9 +139,11 @@ export class Fan {
             const dx = x - this.centered.x - (this.origin.x - this.centered.x) * off
             const dy = y - this.centered.y - (this.origin.y - this.centered.y) * off
             if (Math.hypot(dx, dy) < 22) return
-            // The corner choice takes a narrow wedge, so a slightly crooked slide up or left stays one
-            const angle = (Math.atan2(-dy, dx) * 180) / Math.PI
-            if (this.orbs[4] && Math.abs(angle - 135) < 18) return this.orbs[4].choice.id
+            // The corner choice is not a direction: the finger has to be out there, past the four around the middle
+            const [ax, ay] = [this.centered.x - x, this.centered.y - y]
+            const inside = 40 * UNIT
+            if (this.orbs[4] && ax > inside && ay > inside && Math.hypot(ax, ay) > 68 * UNIT && Math.abs(Math.atan2(ay, ax) - Math.PI / 4) < 0.4)
+                return this.orbs[4].choice.id
             return this.orbs[Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 0 : 2) : dx < 0 ? 1 : 3].choice.id
         }
         if (this.near && !this.moved) return
@@ -163,7 +159,7 @@ export class Fan {
         if (id === this.current) return
         this.current = id
         for (const orb of this.orbs) orb.el.classList.toggle('on', orb.choice.id === id)
-        this.o.hover?.(id ?? this.o.rest)
+        this.o.hover?.(id)
         this.o.hold?.(!id)
     }
     private up(e: PointerEvent) {
@@ -176,10 +172,6 @@ export class Fan {
         } else if (!this.moved && performance.now() - this.pressed < 400 && !this.o.used?.()) {
             if (this.second) return this.runTwice()
             this.tapped = performance.now()
-            if (this.o.rest) {
-                this.close()
-                return void this.o.tap?.()
-            }
             if (this.o.tap?.()) this.close()
             else this.pin()
         } else this.close()

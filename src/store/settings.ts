@@ -30,6 +30,8 @@ const defaults = {
     layout: 'auto' as 'auto' | 'rails' | 'bottom',
     /** How long a modifier picked from a fan lasts: until tapped again, for the next note, or only while held. */
     modLasts: 'next' as 'always' | 'next' | 'held',
+    /** Which way of picking a modifier changes the selection: letting go on it after a slide, or tapping it in a fan left open. */
+    modApplies: 'tap' as 'both' | 'swipe' | 'tap' | 'none',
     /** Sounds that new notes start with, as in MMW4A's defaults window. */
     sfxDefaults: { tap: 0, flick: 0, hold: 0, tick: 0, conn: 0 } as SfxDefaults,
     pinchZoom: true,

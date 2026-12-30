@@ -5,7 +5,7 @@ import { glyph, GlyphName } from './glyphs'
 import { t } from '../i18n'
 import { writeLevel } from '../model/write'
 import { gzip } from '../model/entities'
-import { Score, isGrouped, newScore, ofKind } from '../model/types'
+import { isGrouped, newScore, ofKind } from '../model/types'
 import { drawBackdrop } from '../preview/backdrop'
 import { PREVIEW_ASSETS, forgetTints, Stage } from '../preview/stage'
 import { download, library, SavedFile, Session } from '../store/library'
@@ -272,30 +272,13 @@ export class App {
                 img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]),
                 color: kind === 'conn' ? '#53d06a' : '#dfe6ff',
             }))
-        // The button itself is MMW4A's F5: it puts the default sounds back, of connectors too
         const all: Mod[] = ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4', 'conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4']
-        let armed = false
-        let done: { before: Score; after: Score } | undefined
-        add('web_sfx', () => (this.editor.mods.has('sfx-0') ? label('↺') : img(tl('SFX_Alt2'))), () => [sounds('sfx'), sounds('conn')], all, {
-            rest: 'sfx-0',
-            press: () => (armed = all.some((m) => this.editor.mods.has(m))),
-            used: () => this.used,
-            tap: () => {
-                if (armed) for (const m of all) this.editor.setMod(m, false)
-                else {
-                    const before = this.editor.score
-                    this.fanChoose(all, 'sfx-0', true)
-                    done = { before, after: this.editor.score }
-                }
-                return true
-            },
-            twice: () => {
-                // The first tap was not meant to change anything then
-                if (done && done.after !== done.before && this.editor.score === done.after) this.editor.undo()
-                done = undefined
-                for (const m of all) this.editor.setMod(m, false)
-                openSfxDefaults(this)
-            },
+        add('web_sfx', () => img(tl('SFX_Alt2')), () => [
+            sounds('sfx'),
+            // The last one is MMW4A's F5: it puts the default sounds back, of connectors too
+            [...sounds('conn'), { id: 'defaults', label: t('web_edit_defaults'), glyph: 'sfx-edit' }, c('sfx-0', t('web_reset'), { glyph: 'sfx-0' })],
+        ], all, {
+            choose: (id, tapped) => (id === 'defaults' ? openSfxDefaults(this) : this.fanChoose(all, id as Mod, tapped)),
         })
         add('web_selection', () => glyph('sel-box'), () => [
             [c('sel-add', t('web_add'), { glyph: 'sel-add', color: '#35d95a' }), c('sel-toggle', t('web_toggle'), { glyph: 'sel-toggle', color: '#ffc94d' }), c('sel-remove', t('web_remove'), { glyph: 'sel-remove', color: '#ff7d7d' }), c('reset', t('web_reset'), { glyph: 'reset' }), c('delete', t('delete'), { glyph: 'delete', color: '#ff6b6b' })],
@@ -735,16 +718,19 @@ export class App {
     }
     private fanChoose(mods: Mod[], id: Mod, tapped: boolean) {
         const { editor } = this
+        const editing = !SELECT_MODS.has(id)
+        // Changing what is selected and getting ready for what comes next look alike, so the gesture tells them apart
+        const apply = editing && editor.sel.size > 0 && (settings.modApplies === 'both' || settings.modApplies === (tapped ? 'tap' : 'swipe'))
         if (settings.modLasts === 'always') {
             const on = !editor.mods.has(id)
+            if (on && apply) return void editor.apply([...editor.sel], [id])
             if (on) this.exclusive(id)
             return editor.setMod(id, on)
         }
         const used = this.used
         this.used = false
         if (used) return
-        const editing = !SELECT_MODS.has(id)
-        if (editing && editor.sel.size) return void editor.apply([...editor.sel], [id])
+        if (apply) return void editor.apply([...editor.sel], [id])
         if (settings.modLasts === 'held') {
             if (tapped) toast(t('web_mods_hold'))
             return
