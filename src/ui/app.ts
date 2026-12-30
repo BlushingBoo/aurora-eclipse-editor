@@ -77,6 +77,8 @@ export class App {
     private redoBtn!: HTMLButtonElement
     private zoom?: ReturnType<typeof zoomButton>
     private seekEl!: HTMLElement
+    private fillEl!: HTMLElement
+    private knobEl!: HTMLElement
     private sheet?: { id: PanelId; el: HTMLElement; body: HTMLElement }
     private onClose: (() => void)[] = []
     private modFans: ModFan[] = []
@@ -85,6 +87,11 @@ export class App {
     private stage?: Stage
     private stageScore?: unknown
     private lastPreview = ''
+    /** The preview's still parts. They are painted again whenever `lastPreview` is emptied. */
+    private readonly pvBoard = document.createElement('canvas')
+    private pvSize?: { width: number; height: number }
+    private seekWidth = 0
+    private stageAgain = 0
     private heldKeys = new Map<string, Mod[]>()
     private used = false
     private sliding = false
@@ -96,10 +103,13 @@ export class App {
 
     constructor(private root: HTMLElement) {
         this.view = new TimelineView(this.canvas, this.editor)
-        this.pvCanvas.addEventListener('contextrestored', () => {
-            forgetTints()
-            this.lastPreview = ''
-        })
+        for (const c of [this.pvCanvas, this.pvBoard])
+            c.addEventListener('contextrestored', () => {
+                forgetTints()
+                this.stage?.forget()
+                this.lastPreview = ''
+            })
+        new ResizeObserver(() => (this.pvSize = undefined)).observe(this.pvCanvas)
         this.input = new TimelineInput(this.view, this.editor, {
             editObject: (id) => this.editObject(id),
             contextMenu: (x, y) => this.contextMenu(x, y),
@@ -156,11 +166,11 @@ export class App {
             }
         })
         void this.restore()
-        const frame = () => {
-            this.tick()
+        const frame = (at: number) => {
+            this.tick(at)
             requestAnimationFrame(frame)
         }
-        frame()
+        frame(performance.now())
     }
 
     // ---- building the page ------------------------------------------------
@@ -397,7 +407,12 @@ export class App {
             settings.snapMode = snap.value as typeof settings.snapMode
             snap.blur()
         }
-        this.seekEl = h('div', { className: 'seek' }, h('div', { className: 'track' }, h('div', { className: 'fill' })), h('div', { className: 'knob' }))
+        this.seekEl = h('div', { className: 'seek' }, h('div', { className: 'track' }, (this.fillEl = h('div', { className: 'fill' }))), (this.knobEl = h('div', { className: 'knob' })))
+        const sized = new ResizeObserver(() => {
+            this.seekWidth = this.seekEl.clientWidth
+            this.lastTime = -1
+        })
+        sized.observe(this.seekEl)
         const drag = (e: PointerEvent) => {
             if (settings.pvLock && this.showing === 'preview') return
             const r = this.seekEl.getBoundingClientRect()
@@ -503,6 +518,7 @@ export class App {
             })
         } else this.stageEl.style.cssText = ''
         this.lastPreview = ''
+        this.pvSize = undefined
     }
     show(what: 'timeline' | 'preview') {
         this.showing = what
@@ -583,45 +599,65 @@ export class App {
         return this.audio.playing ? this.audio.time : this.editor.timing.toSec(this.editor.cursor)
     }
     private lastTime = -1
-    private tick() {
+    private lastText = 0
+    private tick(at = performance.now()) {
         const { audio, editor, view } = this
-        const now = this.now
+        const now = audio.playing ? audio.frameTime(at) : this.now
         if (audio.playing) {
             editor.cursor = editor.timing.toTick(now)
             view.playing = true
             if (this.showing === 'timeline') {
                 // Like MMW4A, the cursor only pushes the view along, so one can scroll ahead of it
                 if (settings.followCursor && !this.input.busy && editor.cursor > view.scroll) view.scroll = editor.cursor
+                // In this very frame, or it would trail behind the preview
                 view.invalidate()
+                view.flush()
             }
             if (now > this.seekLength) this.pause()
         } else view.playing = false
         if (now !== this.lastTime) {
             this.lastTime = now
-            const m = Math.floor(now / 60)
-            this.timeEl.textContent = `${m}:${(now % 60).toFixed(2).padStart(5, '0')}`
-            const p = Math.min(100, (now / this.seekLength) * 100) + '%'
-            ;(this.seekEl.querySelector('.fill') as HTMLElement).style.width = p
-            ;(this.seekEl.querySelector('.knob') as HTMLElement).style.left = p
+            // Nobody reads hundredths at full speed, and every new text is laid out again
+            if (!audio.playing || Math.abs(at - this.lastText) > 60) {
+                this.lastText = at
+                const hundredths = Math.round(now * 100)
+                this.timeEl.textContent = `${Math.floor(hundredths / 6000)}:${((hundredths % 6000) / 100).toFixed(2).padStart(5, '0')}`
+            }
+            const p = Math.min(1, now / this.seekLength)
+            this.fillEl.style.transform = `translateX(${(p - 1) * 100}%)`
+            this.knobEl.style.transform = `translateX(${p * this.seekWidth}px)`
         }
         if (!this.stageEl.hidden) this.drawPreview(now)
     }
     private drawPreview(now: number) {
-        const { width, height } = this.pvCanvas.getBoundingClientRect()
+        // Asking the page for a size in every frame makes it lay itself out in every frame
+        const { width, height } = (this.pvSize ??= this.pvCanvas.getBoundingClientRect())
         const dpr = Math.min(2, devicePixelRatio || 1)
         const key = [now, width, height, this.editor.score === this.stageScore, this.pvImage].join()
         if (key === this.lastPreview || !width) return
         if (this.stageScore !== this.editor.score) {
+            // Compiling a whole chart takes several frames on a phone, so a drag only gets a share of the time
+            const start = performance.now()
+            if (this.input.busy && start < this.stageAgain) return
             this.stage = new Stage(this.editor.score)
             this.stageScore = this.editor.score
+            const end = performance.now()
+            this.stageAgain = end + (end - start) * 6
         }
+        const still = this.lastPreview
         this.lastPreview = [now, width, height, true, this.pvImage].join()
         const [w, hh] = [Math.round(width * dpr), Math.round(height * dpr)]
         if (this.pvCanvas.width !== w || this.pvCanvas.height !== hh) Object.assign(this.pvCanvas, { width: w, height: hh })
-        const ctx = this.pvCanvas.getContext('2d')!
-        if (this.stageEl.classList.contains('float')) ctx.clearRect(0, 0, w, hh)
-        drawBackdrop(ctx, w, hh, settings.pvBackground ? image(this.pvImage ?? 'textures/preview/default_bg.jpg') : undefined)
-        this.stage!.draw(ctx, w, hh, now)
+        const board = this.pvBoard
+        if (!still || board.width !== w || board.height !== hh) {
+            Object.assign(board, { width: w, height: hh })
+            const b = board.getContext('2d', { alpha: false })!
+            drawBackdrop(b, w, hh, settings.pvBackground ? image(this.pvImage ?? 'textures/preview/default_bg.jpg') : undefined)
+            Stage.drawBoard(b, w, hh)
+        }
+        const ctx = this.pvCanvas.getContext('2d', { alpha: false })!
+        ctx.drawImage(board, 0, 0)
+        this.stage!.draw(ctx, w, hh, now, { board: false })
     }
 
     // ---- panels -------------------------------------------------------------
@@ -895,6 +931,7 @@ export class App {
     pause() {
         if (!this.audio.playing && !this.audio.starting) return
         this.audio.stop()
+        this.lastTime = -1
         this.playBtn.replaceChildren(icon('play'))
         this.editor.setCursor(settings.returnOnPause ? this.pressTick : this.editor.timing.toTick(this.audio.time))
         if (settings.returnOnPause && this.showing === 'timeline') this.view.reveal(this.editor.cursor)

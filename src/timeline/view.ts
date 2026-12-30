@@ -61,11 +61,26 @@ export class TimelineView {
     private eased = new Map<number, string>()
     private stacked = new Set<number>()
     private pairs: [Note, Note][] = []
+    /** The notes of every hold in the order of time. */
+    private chains: Note[][] = []
+    private outlines = new Map<Note, number>()
+    private widths = new Map<string, number>()
+    /** Everything that stays put while the chart scrolls: the background and the lanes. */
+    private readonly base = document.createElement('canvas')
+    private baseOf: unknown[] = []
     private queued = false
 
     constructor(readonly canvas: HTMLCanvasElement, readonly editor: Editor) {
-        this.ctx = canvas.getContext('2d')!
-        canvas.addEventListener('contextrestored', () => this.invalidate())
+        this.ctx = canvas.getContext('2d', { alpha: false })!
+        for (const c of [canvas, this.base])
+            c.addEventListener('contextrestored', () => {
+                this.baseOf = []
+                this.invalidate()
+            })
+        document.fonts?.addEventListener('loadingdone', () => {
+            this.widths.clear()
+            this.invalidate()
+        })
     }
 
     // ---- geometry -------------------------------------------------------
@@ -187,7 +202,14 @@ export class TimelineView {
     }
     /** Where the outline of a hold passes a skip mid. */
     outlineLane(n: Note) {
-        const around = n.step === 'skip' && outlineNeighbours(this.editor.score, n)
+        if (n.step !== 'skip') return n.lane
+        this.index()
+        let lane = this.outlines.get(n)
+        if (lane === undefined) this.outlines.set(n, (lane = this.findOutline(n)))
+        return lane
+    }
+    private findOutline(n: Note) {
+        const around = outlineNeighbours(this.editor.score, n)
         if (!around) return n.lane
         const [a, b] = around
         const t = this.editor.timing
@@ -256,6 +278,8 @@ export class TimelineView {
         const { score } = this.editor
         if (score === this.score) return
         this.score = score
+        this.outlines.clear()
+        this.chains = [...score.holds.values()].map((h) => holdInTime(score, h))
         this.rows = [...score.objs.values()].sort(byTickLane)
         this.pairs = simlines(this.rows.filter((o): o is Note => o.kind === 'note'))
         this.eased.clear()
@@ -284,22 +308,22 @@ export class TimelineView {
     invalidate() {
         if (this.queued) return
         this.queued = true
-        requestAnimationFrame(() => {
-            this.queued = false
-            this.draw()
-        })
+        requestAnimationFrame(() => this.flush())
+    }
+    /** Draws now what would be drawn in the next frame. */
+    flush() {
+        if (!this.queued) return
+        this.queued = false
+        this.draw()
     }
 
     draw() {
         this.index()
-        const { ctx, width, height, editor } = this
+        const { ctx, height, editor } = this
         // A phone may take the canvas away for a while, and hands it back without its scale
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
         ctx.globalAlpha = 1
-        ctx.fillStyle = '#0d1016'
-        ctx.fillRect(0, 0, width, height)
-        this.drawBackground()
-        this.drawLanes()
+        this.drawBase()
         if (settings.waveform && this.peaks) this.drawWaveform()
         this.drawGrid()
 
@@ -309,8 +333,7 @@ export class TimelineView {
         const front = (o: Obj) => !isGrouped(o) || editor.showAll || o.layer === editor.layer
         const shown = (o: Obj) => !isGrouped(o) || !editor.score.layers[o.layer]?.hidden || o.layer === editor.layer
 
-        for (const h of editor.score.holds.values()) {
-            const chain = holdInTime(editor.score, h)
+        for (const chain of this.chains) {
             if (chain[chain.length - 1].tick < from || chain[0].tick > to || !shown(chain[0])) continue
             this.drawHold(chain, front(chain[0]) || front(chain[chain.length - 1]) ? 1 : 0.35)
         }
@@ -327,9 +350,31 @@ export class TimelineView {
         if (this.map) this.drawMap(this.map.end)
     }
 
-    private drawBackground() {
+    private drawBase() {
+        const { ctx, base, canvas, width, height, dpr } = this
+        const picture = settings.background ? image(this.backgroundUrl ?? 'textures/default.png') : undefined
+        const now = [
+            canvas.width, canvas.height, dpr, width, height, this.left, this.right, this.editor.maxLane, picture,
+            settings.sublanes, settings.colors, settings.laneOpacity, settings.backgroundBrightness,
+        ]
+        if (now.some((v, i) => v !== this.baseOf[i])) {
+            this.baseOf = now
+            base.width = canvas.width
+            base.height = canvas.height
+            const c = base.getContext('2d', { alpha: false })!
+            c.setTransform(dpr, 0, 0, dpr, 0, 0)
+            c.fillStyle = '#0d1016'
+            c.fillRect(0, 0, width, height)
+            this.drawBackground(c)
+            this.drawLanes(c)
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.drawImage(base, 0, 0)
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    private drawBackground(ctx: CanvasRenderingContext2D) {
         if (!settings.background) return
-        const { ctx, width, height } = this
+        const { width, height } = this
         const i = image(this.backgroundUrl ?? 'textures/default.png')
         if (!i) return
         const s = Math.max(width / i.naturalWidth, height / i.naturalHeight)
@@ -339,8 +384,8 @@ export class TimelineView {
         ctx.fillRect(0, 0, width, height)
     }
 
-    private drawLanes() {
-        const { ctx, height } = this
+    private drawLanes(ctx: CanvasRenderingContext2D) {
+        const { height } = this
         const c = settings.colors
         const max = this.editor.maxLane
         ctx.globalAlpha = settings.laneOpacity
@@ -367,15 +412,21 @@ export class TimelineView {
         const { data, perSec } = this.peaks!
         const { timing, score } = this.editor
         const offset = score.musicOffset / 1000
+        const { center } = this
         const half = (this.laneWidth * 9) / 2
         ctx.globalAlpha = settings.waveformOpacity
         ctx.fillStyle = settings.colors.waveform
-        let i0 = Math.floor((timing.toSec(this.tickAt(height)) - offset) * perSec)
+        // Time passes evenly down the screen, unless the tempo changes on it
+        const [low, high] = [this.tickAt(height), this.tickAt(0)]
+        const [t0, t1] = [timing.toSec(low), timing.toSec(high)]
+        const even = timing.bpmAt(low) === timing.bpmAt(high)
+        const at = (y: number) => Math.floor(((even ? t1 + ((t0 - t1) * y) / height : timing.toSec(this.tickAt(y))) - offset) * perSec)
+        let i0 = at(height)
         for (let y = height - 1; y >= 0; y--) {
-            const i1 = Math.floor((timing.toSec(this.tickAt(y)) - offset) * perSec)
+            const i1 = at(y)
             let peak = 0
             for (let i = Math.max(0, i0); i <= i1 && i < data.length; i++) peak = Math.max(peak, data[i])
-            if (peak > 0.003) ctx.fillRect(this.center - half * peak, y, half * 2 * peak, 1)
+            if (peak > 0.003) ctx.fillRect(center - half * peak, y, half * 2 * peak, 1)
             i0 = i1
         }
         ctx.globalAlpha = 1
@@ -553,6 +604,17 @@ export class TimelineView {
         return `hider_${o.connector ? 'connector' : 'note'}${ease}${o.opacity < 0 ? '_neg' : ''}`
     }
 
+    private measure(text: string, font: string) {
+        const key = font + text
+        let w = this.widths.get(key)
+        if (w === undefined) {
+            // Zooming goes through many sizes
+            if (this.widths.size > 2000) this.widths.clear()
+            this.ctx.font = font
+            this.widths.set(key, (w = this.ctx.measureText(text).width))
+        }
+        return w
+    }
     private drawValue(v: number, whole: boolean, x: number, y: number, u: number) {
         const { ctx } = this
         const [int, frac] = whole ? [String(Math.abs(v)), ''] : Math.abs(v).toFixed(2).split('.')
@@ -560,13 +622,14 @@ export class TimelineView {
         ctx.textBaseline = 'middle'
         const big = `700 ${u * (whole ? 0.36 : 0.44)}px ${FONT}`
         const small = `700 ${u * 0.27}px ${FONT}`
-        ctx.font = big
-        const w1 = ctx.measureText(int).width
-        ctx.font = small
-        const w2 = frac ? ctx.measureText(frac).width + 1 : 0
+        const w1 = this.measure(int, big)
+        const w2 = frac ? this.measure(frac, small) + 1 : 0
         const left = x - (w1 + w2) / 2
         ctx.textAlign = 'left'
-        if (frac) ctx.fillText(frac, left + w1 + 1, y - u * 0.05)
+        if (frac) {
+            ctx.font = small
+            ctx.fillText(frac, left + w1 + 1, y - u * 0.05)
+        }
         ctx.font = big
         ctx.fillText(int, left, y + u * 0.03)
     }
@@ -601,8 +664,8 @@ export class TimelineView {
         const text = o.kind === 'wp' ? o.name || '—' : o.kind === 'sig' ? `${o.num}/${o.den}` : o.kind === 'bpm' ? String(+o.bpm.toFixed(3)) : ''
         // The two rightmost lanes sit side by side, so their chips must fit a lane
         const tight = o.kind !== 'wp' && this.laneWidth < 44
-        ctx.font = `600 ${tight ? 10 : 12}px ${FONT}`
-        const w = Math.min(this.right - this.left - 4, Math.max(tight ? this.laneWidth - 2 : 0, ctx.measureText(text).width + (tight ? 6 : 12)))
+        const font = (ctx.font = `600 ${tight ? 10 : 12}px ${FONT}`)
+        const w = Math.min(this.right - this.left - 4, Math.max(tight ? this.laneWidth - 2 : 0, this.measure(text, font) + (tight ? 6 : 12)))
         const x = o.kind === 'wp' ? this.x(o.lane) - Math.min(w / 2, this.column / 2) : this.x(o.lane) - w / 2
         return { text, w, x: Math.min(this.right - w - 1, Math.max(this.left + 1, x)) }
     }

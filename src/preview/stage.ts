@@ -33,6 +33,8 @@ interface Group {
     segments: Segment[]
     notes: Fade[]
     connectors: Fade[]
+    /** What everything in the group shares at one moment. */
+    now?: { time: number; scaled: number; notes: number; connectors: number }
 }
 export interface PvNote {
     id: number
@@ -47,6 +49,8 @@ export interface PvNote {
 }
 interface PvHold {
     chain: PvNote[]
+    first: number
+    last: number
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -81,6 +85,9 @@ const opacity = (a: Fade[], t: number) => {
     if (t < s.time || !s.ease) return clamp(s.opacity, 0, 1)
     return clamp(remap(s.time, s.nextTime, s.opacity, s.nextOpacity, t), 0, 1)
 }
+
+const moment = (g: Group, time: number) =>
+    g.now?.time === time ? g.now : (g.now = { time, scaled: scaledTime(g, time), notes: opacity(g.notes, time), connectors: opacity(g.connectors, time) })
 
 /** Position and size along the lane, 0 at the hit. */
 const approach = (t: number, a: number, b: number, c: number) => a * t ** 3 + b * t ** 2 + c * t + 1
@@ -148,8 +155,11 @@ export class Stage {
         for (const e of entities) {
             const at = (k: string) => notes.get(ref(e, k))!
             if (e.archetype === 'SimLine') this.sims.push([at('l'), at('r')])
-            if (e.archetype === 'HoldConnector' && !item(e, 'prev'))
-                this.holds.push({ chain: [at('head'), ...chain(e.name!).map((c) => notes.get(ref(c, 'tail'))!)] })
+            if (e.archetype === 'HoldConnector' && !item(e, 'prev')) {
+                const all = [at('head'), ...chain(e.name!).map((c) => notes.get(ref(c, 'tail'))!)]
+                const times = all.map((n) => n.time)
+                this.holds.push({ chain: all, first: Math.min(...times), last: Math.max(...times) })
+            }
         }
         this.notes.sort((a, b) => a.time - b.time)
         this.hits = this.notes.filter((n) => !n.hidden)
@@ -158,26 +168,12 @@ export class Stage {
 
     /** Lifetime position: -1 at the portal, 0 on the line. */
     private place(n: PvNote, now: number, speed: number) {
-        return (scaledTime(n.group, now) - n.target) / (5 / (n.group.speed || speed))
+        return (moment(n.group, now).scaled - n.target) / (5 / (n.group.speed || speed))
     }
 
-    draw(ctx: CanvasRenderingContext2D, w: number, h: number, now: number, o: DrawOptions = {}) {
-        const sh = Math.min(h, (w * 9) / 16)
-        const sw = (sh * 16) / 9
-        const left = (w - sw) / 2
-        const top = (h - sh) / 2
-        const px = sh / 720
-        const cx = w / 2
-        const cy = top + sh * 0.098
-        const R = sh * 0.822
-        const speed = settings.pvSpeed
-        const point = (lane: number, pos: number): [number, number] => [cx + Math.sin(lane * LANE_ANGLE) * R * pos, cy + Math.cos(lane * LANE_ANGLE) * R * pos]
-        const put = (img: HTMLImageElement | undefined, x: number, y: number, half: number, halfY = half) => {
-            if (img) ctx.drawImage(img, x - half, y - halfY, half * 2, halfY * 2)
-        }
-
-        // Judgment line and receptors
-        const stage = (n: string) => image(`textures/stageskins/${settings.pvStage}/${n}.png`)
+    /** The judgment line and the receptors, which never change while the song plays. */
+    static drawBoard(ctx: CanvasRenderingContext2D, w: number, h: number) {
+        const { sh, px, cx, cy, R, point } = layout(w, h)
         ctx.lineCap = 'round'
         ctx.beginPath()
         ctx.arc(cx, cy, R, Math.PI / 2 - 4 * LANE_ANGLE, Math.PI / 2 + 4 * LANE_ANGLE)
@@ -187,17 +183,28 @@ export class Stage {
         ctx.strokeStyle = 'rgba(235,245,255,0.86)'
         ctx.lineWidth = 3.5 * px
         ctx.stroke()
-        for (let l = -4; l <= 4; l++) put(stage('lane_ball'), ...point(l, 1), sh * 0.051 * 1.875 * settings.pvBallSize)
+        const ball = stageArt('lane_ball')
+        for (let l = -4; l <= 4; l++) put(ctx, ball, ...point(l, 1), sh * 0.051 * 1.875 * settings.pvBallSize)
+    }
+
+    draw(ctx: CanvasRenderingContext2D, w: number, h: number, now: number, o: DrawOptions = {}) {
+        const { sh, sw, left, top, px, cx, cy, R, point } = layout(w, h)
+        const speed = settings.pvSpeed
+        if (o.board !== false) Stage.drawBoard(ctx, w, h)
+        // Particles shrink a lot and would flicker without it
+        ctx.imageSmoothingQuality = 'medium'
+        ctx.lineCap = 'round'
 
         this.drawEffects(ctx, now, sh, point, o.from ?? -Infinity)
         this.drawConnectors(ctx, now, sh, R, speed, point)
 
-        const portal = stage('spawn')
-        if (portal) put(portal, cx, cy, sh * 0.068 * 1.42 * (portal.naturalWidth / 200))
+        const portal = stageArt('spawn')
+        if (portal) put(ctx, portal, cx, cy, sh * 0.068 * 1.42 * (portal.naturalWidth / 200))
 
         const visible: { n: PvNote; t: number }[] = []
-        for (const n of this.notes) {
-            if (n.hidden || n.time <= now || n.time < (o.from ?? -Infinity)) continue
+        for (let i = upperBound(this.notes, now); i < this.notes.length; i++) {
+            const n = this.notes[i]
+            if (n.hidden || n.time < (o.from ?? -Infinity)) continue
             const t = this.place(n, now, speed)
             if (t >= -1 && t <= FAR) visible.push({ n, t })
         }
@@ -206,7 +213,7 @@ export class Stage {
         for (const [l, r] of this.sims) {
             const t = shown.get(l)
             if (t === undefined || !shown.has(r)) continue
-            const a = Math.min(opacity(l.group.notes, now), opacity(r.group.notes, now))
+            const a = Math.min(moment(l.group, now).notes, moment(r.group, now).notes)
             if (a <= 0.01) continue
             const pos = approachPos(t)
             ctx.globalAlpha = 0.92 * a
@@ -219,17 +226,20 @@ export class Stage {
 
         visible.sort((a, b) => a.t - b.t)
         for (const { n, t } of visible) {
-            const a = opacity(n.group.notes, now)
+            const a = moment(n.group, now).notes
             if (a <= 0.01) continue
             ctx.globalAlpha = a
-            put(sprite(n.sprite, settings.pvNoteskin), ...point(n.lane, approachPos(t)), sh * 0.135 * approachSize(t) * settings.pvNoteSize * (n.kind === 'tick' ? 0.7 : 1))
+            put(ctx, sprite(n.sprite, settings.pvNoteskin), ...point(n.lane, approachPos(t)), sh * 0.135 * approachSize(t) * settings.pvNoteSize * (n.kind === 'tick' ? 0.7 : 1))
         }
         ctx.globalAlpha = 1
         this.drawHud(ctx, now, left, top, sw, sh, px, o)
     }
 
     private drawConnectors(ctx: CanvasRenderingContext2D, now: number, sh: number, _R: number, speed: number, point: (l: number, p: number) => [number, number]) {
-        for (const { chain } of this.holds) {
+        // What is small on screen needs fewer pieces to look round
+        const fine = Math.min(1, Math.sqrt(sh / 720))
+        for (const { chain, last } of this.holds) {
+            if (last <= now) continue
             // One path per opacity, so joints do not show through
             let run: [number, number, number][] = []
             let alpha = 0
@@ -248,7 +258,7 @@ export class Stage {
                     la = Math.abs(tb - ta) > 1e-6 ? remap(ta, tb, a.lane, b.lane, 0) : a.lane
                     ta = 0
                 }
-                const active = opacity(a.group.connectors, now) * settings.pvConnectorOpacity
+                const active = moment(a.group, now).connectors * settings.pvConnectorOpacity
                 if ((ta <= -1 && tb <= -1) || (ta >= FAR && tb >= FAR)) {
                     flush()
                     continue
@@ -261,7 +271,7 @@ export class Stage {
                 else if (tb > FAR) [tb, lb] = cut(tb, lb, ta, la, FAR)
                 if (Math.abs(active - alpha) > 1e-3) flush()
                 alpha = active
-                const steps = la === lb ? 6 : 18
+                const steps = la === lb ? 6 : Math.max(6, Math.ceil(18 * fine * Math.min(1, Math.sqrt(Math.abs(tb - ta) * 2))))
                 for (let s = run.length ? 1 : 0; s <= steps; s++) {
                     const t = lerp(ta, tb, s / steps)
                     run.push([...point(lerp(la, lb, s / steps), approachPos(t)), sh * 0.135 * approachSize(t) * settings.pvNoteSize * 0.42])
@@ -299,18 +309,20 @@ export class Stage {
             put('particle_ring_thick', lerp(0.7812, 2.9295, grow) * u, soft, ring)
             put('particle_ring_thin', lerp(0.60984, 2.2869, grow) * u, soft)
             const spread = 1 - (1 - t) ** 2
-            for (let g = 0; g < 2; g++)
+            const stars = [tinted('particle_star'), tinted('particle_star', star)]
+            ctx.globalAlpha = 1 - t ** 3
+            for (let g = 0; g < 2; g++) {
+                const img = stars[g]
+                if (!img) continue
                 for (let k = 0; k < (small ? 4 : 8); k++) {
                     const seed = n.id * 977 + g * 131 + k * 37 + 1
                     const angle = hash(seed) * 2 * Math.PI
                     const d0 = 1 + 0.3 * (k % 4)
                     const d = lerp(d0, d0 + 2, spread) * u * settings.pvSpray
                     const half = 0.25 * (0.35 + 0.65 * hash(seed + 7919)) * u
-                    const img = tinted('particle_star', g ? star : undefined)
-                    if (!img) continue
-                    ctx.globalAlpha = 1 - t ** 3
                     ctx.drawImage(img, x + Math.cos(angle) * d - half, y + Math.sin(angle) * d - half, half * 2, half * 2)
                 }
+            }
             const slice = flick && age < 0.3 ? tinted('particle_slice') : undefined
             if (slice) {
                 const s = age / 0.3
@@ -325,7 +337,8 @@ export class Stage {
             }
         }
         // Stars that keep flying off a held note
-        for (const { chain } of this.holds) {
+        for (const { chain, first, last } of this.holds) {
+            if (first > now || last <= now) continue
             const k = chain.findIndex((n, i) => i && n.time > now && chain[i - 1].time <= now)
             if (k < 1 || chain[0].time < from) continue
             const [a, b] = [chain[k - 1], chain[k]]
@@ -369,22 +382,54 @@ export class Stage {
         if (combo > 0) {
             const x = left + sw * 0.87
             const y = top + sh * 0.14
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'top'
-            ctx.shadowColor = 'rgba(0,0,0,0.7)'
-            ctx.shadowBlur = 4 * px
-            ctx.fillStyle = '#f8fcff'
-            ctx.font = `700 ${Math.max(20, 64 * px)}px ${font}`
-            ctx.fillText(String(combo), x, y)
-            ctx.font = `600 ${Math.max(9, 20 * px)}px ${font}`
-            ctx.fillText('COMBO', x, y + Math.max(20, 64 * px) * 1.02)
-            ctx.shadowBlur = 0
+            const [big, small] = [Math.max(20, 64 * px), Math.max(9, 20 * px)]
+            // Blurred shadows are slow, so the number is only painted when it changes
+            const [w, h] = [Math.ceil(big * 4 + 16), Math.ceil(big * 1.02 + small * 1.6 + 16)]
+            const [x0, y0] = [Math.floor(x - w / 2), Math.floor(y - 8)]
+            const key = [combo, x - x0, y - y0, w, h, px].join()
+            const canvas = (this.combo.canvas ??= document.createElement('canvas'))
+            if (key !== this.combo.key) {
+                this.combo.key = key
+                if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
+                const c = canvas.getContext('2d')!
+                c.clearRect(0, 0, w, h)
+                c.textAlign = 'center'
+                c.textBaseline = 'top'
+                c.shadowColor = 'rgba(0,0,0,0.7)'
+                c.shadowBlur = 4 * px
+                c.fillStyle = '#f8fcff'
+                c.font = `700 ${big}px ${font}`
+                c.fillText(String(combo), x - x0, y - y0)
+                c.font = `600 ${small}px ${font}`
+                c.fillText('COMBO', x - x0, y - y0 + big * 1.02)
+            }
+            ctx.drawImage(canvas, x0, y0)
         }
+    }
+    private readonly combo: { canvas?: HTMLCanvasElement; key: string } = { key: '' }
+    /** For when the browser threw its pictures away. */
+    forget() {
+        this.combo.key = ''
     }
 }
 
+const layout = (w: number, h: number) => {
+    const sh = Math.min(h, (w * 9) / 16)
+    const sw = (sh * 16) / 9
+    const top = (h - sh) / 2
+    const [cx, cy, R] = [w / 2, top + sh * 0.098, sh * 0.822]
+    const point = (lane: number, pos: number): [number, number] => [cx + Math.sin(lane * LANE_ANGLE) * R * pos, cy + Math.cos(lane * LANE_ANGLE) * R * pos]
+    return { sh, sw, left: (w - sw) / 2, top, px: sh / 720, cx, cy, R, point }
+}
+const put = (ctx: CanvasRenderingContext2D, img: HTMLImageElement | undefined, x: number, y: number, half: number) => {
+    if (img) ctx.drawImage(img, x - half, y - half, half * 2, half * 2)
+}
+const stageArt = (n: string) => image(`textures/stageskins/${settings.pvStage}/${n}.png`)
+
 export interface DrawOptions {
     waypoints?: boolean
+    /** False where the board is already there. */
+    board?: boolean
     /** Leaves out everything before this time, for exports that start mid-song. */
     from?: number
 }

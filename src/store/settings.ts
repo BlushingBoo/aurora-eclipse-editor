@@ -99,23 +99,43 @@ const values: Settings = { ...defaults, ...stored() }
 values.sfxDefaults = { ...defaults.sfxDefaults, ...values.sfxDefaults }
 values.colors = { ...defaults.colors, ...values.colors }
 
+let timer: ReturnType<typeof setTimeout> | undefined
+const write = () => {
+    if (timer === undefined) return
+    clearTimeout(timer)
+    timer = undefined
+    try {
+        localStorage.setItem(KEY, JSON.stringify(values))
+    } catch {
+        // Private windows may refuse storage; the setting still holds for this visit
+    }
+}
+/** Pinching changes the zoom with every move of a finger, so writing waits for a pause, or for the page to go away. */
+const save = () => {
+    clearTimeout(timer)
+    timer = setTimeout(write, 250)
+    for (const l of listeners) l()
+}
+if (typeof addEventListener === 'function') {
+    addEventListener('pagehide', write)
+    document.addEventListener('visibilitychange', write)
+}
+
 /** Live settings. Assign to a key to change and remember it. */
-export const settings = new Proxy(values as Settings & { readonly sublanes: boolean; readonly portrait: boolean }, {
-    get: (t, k) =>
-        k === 'sublanes' ? (t.sublanesChoice === 'auto' ? !portrait : t.sublanesChoice === 'on')
-        : k === 'portrait' ? portrait
-        : Reflect.get(t, k),
-    set: (t, k, v) => {
-        Reflect.set(t, k, v)
-        try {
-            localStorage.setItem(KEY, JSON.stringify(t))
-        } catch {
-            // Private windows may refuse storage; the setting still holds for this visit
-        }
-        for (const l of listeners) l()
-        return true
-    },
-})
+export const settings = {} as Settings & { readonly sublanes: boolean; readonly portrait: boolean }
+// Accessors rather than a proxy: drawing reads settings thousands of times per frame
+for (const k of Object.keys(defaults) as (keyof Settings)[])
+    Object.defineProperty(settings, k, {
+        enumerable: true,
+        get: () => values[k],
+        set: (v) => {
+            ;(values as Record<string, unknown>)[k] = v
+            save()
+        },
+    })
+Object.defineProperty(settings, 'sublanes', { get: () => (values.sublanesChoice === 'auto' ? !portrait : values.sublanesChoice === 'on') })
+Object.defineProperty(settings, 'portrait', { get: () => portrait })
+
 export const setPortrait = (v: boolean) => {
     if (v === portrait) return
     portrait = v

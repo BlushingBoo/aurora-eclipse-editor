@@ -1,3 +1,4 @@
+import { SteadyClock } from './clock'
 import { Editor } from '../editor/editor'
 import { Timing } from '../model/tempo'
 import { Note, ofKind, Score, Sfx } from '../model/types'
@@ -130,6 +131,15 @@ export class AudioEngine {
         const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0
         return Math.max(this.from, this.from + (this.ctx.currentTime - this.startedAt - latency) * this.rate)
     }
+    private readonly steady = new SteadyClock()
+    /** The same for a picture drawn at `at`, the time of its frame, without the jumps of the audio clock. */
+    frameTime(at: number) {
+        const { time } = this
+        // It stands still until the first sound is out
+        if (this.playing && time > this.from) return this.steady.read(at, time, this.rate)
+        this.steady.reset()
+        return time
+    }
     get duration() {
         let last = 0
         for (const o of this.editor.score.objs.values()) if (o.tick > last) last = o.tick
@@ -151,6 +161,7 @@ export class AudioEngine {
         this.run = { music: to(this.musicGain), se: to(this.seGain), click: to(this.clickGain) }
         this.rate = rate
         this.from = from
+        this.steady.reset()
         this.startedAt = this.ctx.currentTime + 0.06
         this.playing = true
         if (this.music) {
