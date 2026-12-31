@@ -73,6 +73,8 @@ export const WEB: Record<string, Row> = {
     web_live_name: ['Your charter name', 'Tu nombre de charter', '譜面作者名', '채보 제작자 이름', 'Ваше имя чартера', 'Charter adın', 'Tên charter của bạn'],
     web_live_person: ['Charter', 'Charter', '作者', '채보 제작자', 'Чартер', 'Charter', 'Charter'],
     web_live_you: ['you', 'tú', '自分', '나', 'вы', 'sen', 'bạn'],
+    web_live_every: ['See others’ edits every', 'Ver los cambios de otros cada', '他の人の編集を受け取る間隔', '다른 사람의 편집을 받는 간격', 'Получать чужие правки каждые', 'Başkalarının düzenlemelerini alma aralığı', 'Nhận chỉnh sửa của người khác mỗi'],
+    web_live_every_hint: ['Shorter is snappier but uses more data. Everyone sets this for themselves.', 'Menos tiempo responde antes, pero gasta más datos. Cada persona lo ajusta para sí.', '短いほど早く反映されますが、通信量が増えます。設定は各自のものです。', '짧을수록 빨리 반영되지만 데이터를 더 씁니다. 각자 따로 설정합니다.', 'Чем меньше, тем быстрее отклик, но больше трафика. Каждый настраивает это для себя.', 'Kısa süre daha hızlıdır ama daha çok veri kullanır. Herkes bunu kendisi için ayarlar.', 'Càng ngắn càng nhanh nhưng tốn dữ liệu hơn. Mỗi người tự đặt cho mình.'],
     web_live_start: ['Share this chart', 'Compartir este chart', 'この譜面を共有', '이 채보 공유', 'Поделиться чартом', 'Bu chartı paylaş', 'Chia sẻ chart này'],
     web_live_joining: ['Connecting…', 'Conectando…', '接続中…', '연결 중…', 'Подключение…', 'Bağlanıyor…', 'Đang kết nối…'],
     web_live_copy: ['Copy invite link', 'Copiar enlace de invitación', '招待リンクをコピー', '초대 링크 복사', 'Скопировать приглашение', 'Davet bağlantısını kopyala', 'Sao chép liên kết mời'],

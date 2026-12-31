@@ -1302,6 +1302,7 @@ export class App {
                 name: settings.liveName.trim().slice(0, 40), tick: Math.round(this.editor.cursor), sel: [...this.editor.sel].slice(0, 300),
                 layer: this.editor.score.layers[this.editor.layer]?.key ?? '', song: this.session.musicId,
             }),
+            every: () => settings.liveEvery,
             busy: () => this.input.busy,
             adopt: (score) => this.editor.adopt(score),
             changed: () => this.showLive(),
@@ -1369,16 +1370,21 @@ export class App {
         this.liveState = s
         this.showLive()
     }
+    private liveShown = ''
     private showLive() {
         const { live } = this
         this.liveBtn.hidden = !live
         this.view.others = (live?.people ?? []).map((p) => ({ name: this.nameOf(p.slot, p.here.name), color: COLORS[p.slot], tick: p.here.tick, sel: new Set(p.here.sel) }))
         this.view.invalidate()
+        if (live) this.askForSong()
+        // Cursors move many times a second. A button that is replaced under a finger would miss the tap
+        const shown = JSON.stringify([this.liveState, settings.liveName, live && [live.room, live.offline, live.post.progress, this.songMissing, live.people.map((p) => [p.me, p.slot, p.here.name])]])
+        if (shown === this.liveShown) return
+        this.liveShown = shown
         if (live) {
             this.liveBtn.classList.toggle('off', live.offline)
             this.liveBtn.replaceChildren(...[{ slot: live.slot }, ...live.people].map((p) => h('i', { style: `background:${COLORS[p.slot]}` })))
             this.liveBtn.setAttribute('aria-label', `${t('web_live')}: ${live.people.length + 1}`)
-            this.askForSong()
         }
         if (this.sheet?.id === 'live') this.renderPanel()
     }

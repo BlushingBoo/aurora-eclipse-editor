@@ -39,6 +39,8 @@ const call = async <T>(body: Record<string, unknown>): Promise<T> => {
     } catch {
         throw new LiveError('offline')
     }
+    // Asked too often for the host's taste
+    if (r.status === 429) throw new LiveError('offline')
     // Without the mark this is the host's own page, for a function that it does not run
     if (!r.headers.has('x-aurora-live')) throw new LiveError(r.status >= 500 ? 'offline' : 'database')
     const out = await r.json().catch(() => ({ why: 'offline' }))
@@ -60,6 +62,8 @@ export const liveTexts: Partial<Record<LiveState, string>> = { gone: 'web_live_g
 
 export interface LiveHooks {
     here: () => Here
+    /** The wish for how often to ask, in ms. */
+    every: () => number
     /** True in the middle of a gesture, when the chart must not change underneath. */
     busy: () => boolean
     adopt: (score: Score) => void
@@ -79,9 +83,13 @@ interface SyncAnswer {
     mail: { from: string; body: string }[]
 }
 
-/** Between two questions to the server: when someone else is there and something happens, when nothing does, and when alone for a while. */
+/** Between two questions to the server: when someone else is there and something happens (unless set otherwise), when nothing does, and when alone for a while. */
 const [QUICK, CALM, ALONE] = [1000, 3000, 6000]
+/** The host publishes no limits or prices for requests, so nobody gets to ask more often than this. */
+const FASTEST = 200
 const FIRST_SEND = 200
+/** After a failure it does not ask faster than usual for so long. */
+const CAREFUL = 60_000
 
 export class LiveSession {
     people: Person[] = []
@@ -94,6 +102,7 @@ export class LiveSession {
     private running = false
     private closed = false
     private fails = 0
+    private failedAt = -Infinity
     private lastAction = Date.now()
     private lastHere = ''
     private lastSong = ''
@@ -132,7 +141,7 @@ export class LiveSession {
         return { session, name: r.name, score: session.doc.view() }
     }
     private static make(room: string, me: string, slot: number, seq: number, score: Score, song: Song | undefined, unsent: Entry[], hooks: LiveHooks) {
-        const doc = new LiveDoc(score, song, slot, me, () => session.acted(FIRST_SEND))
+        const doc = new LiveDoc(score, song, slot, me, () => session.acted(session.sendAfter))
         doc.waiting.push(...unsent)
         const session: LiveSession = new LiveSession(room, me, slot, seq, doc, hooks)
         return session
@@ -185,6 +194,7 @@ export class LiveSession {
             }
             if (why === 'other') console.warn('Edit together', e)
             this.fails++
+            this.failedAt = Date.now()
             if (this.fails > 1 && !this.offline) {
                 this.offline = true
                 this.hooks.changed()
@@ -193,16 +203,24 @@ export class LiveSession {
         this.asking = false
         this.wake(this.pause())
     }
+    private get quick() {
+        const every = Math.max(FASTEST, this.hooks.every())
+        return Date.now() - this.failedAt < CAREFUL ? Math.max(QUICK, every) : every
+    }
+    private get sendAfter() {
+        return Math.min(FIRST_SEND, this.quick)
+    }
     private pause() {
+        const { quick } = this
         if (this.fails) return Math.min(15_000, 1000 * 2 ** (this.fails - 1))
         if (this.mail.length) return 0
-        if (this.doc.waiting.length) return FIRST_SEND
-        if (this.post.active) return QUICK
+        if (this.doc.waiting.length) return this.sendAfter
+        if (this.post.active) return Math.min(QUICK, quick)
         if (document.hidden) return 10_000
         const still = Date.now() - this.lastAction
         // Someone who has just gone may only be loading the page again
         if (!this.people.length) return still < 120_000 ? CALM : ALONE
-        return still < 30_000 ? QUICK : CALM
+        return still < 30_000 ? quick : Math.max(CALM, quick)
     }
     private async exchange(): Promise<SyncAnswer> {
         const here = this.hooks.here()

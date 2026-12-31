@@ -72,6 +72,8 @@ const defaults = {
     autosaveMinutes: 2,
     /** What others see when editing together. */
     liveName: '',
+    /** How often to ask for what the others did, in ms, while something happens. */
+    liveEvery: 1000,
     /** How much of a full note a tick in the middle of a hold counts for the difficulty. */
     midWeight: 0.5,
     pvSpeed: 10,
