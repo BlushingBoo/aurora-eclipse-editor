@@ -249,6 +249,29 @@ describe('editing together', () => {
         expect(s.layers[(taps(b)[0] as Obj & { layer: number }).layer].name).toBe('two')
         expect(s.layers[b.layer].name).toBe('two')
     })
+    it('passes on chat messages without touching the chart', () => {
+        const r = room(newScore(), 2)
+        const [a, b] = r.all
+        a.editor.placeTap(480, 1)
+        a.doc.say({ name: 'Anna', slot: 0, text: 'hi', at: 1 })
+        expect(a.doc.lines).toMatchObject([{ text: 'hi', mine: true, waiting: true }])
+        r.settle()
+        const before = b.editor.score
+        b.doc.say({ name: 'Ben', slot: 1, text: 'hello', at: 2 })
+        r.settle()
+        for (const p of r.all) expect(p.doc.lines.map((l) => [l.name, l.text, !!l.mine, !!l.waiting])).toEqual([['Anna', 'hi', p === a, false], ['Ben', 'hello', p === b, false]])
+        expect(b.editor.score).toBe(before)
+        a.editor.undo()
+        r.settle()
+        expect(b.doc.lines).toHaveLength(2)
+        expect(b.editor.score.objs.size).toBe(2)
+        // What was read before a reload stays, and is not there twice
+        const old = [{ id: 'old', name: 'Anna', slot: 0, text: 'long ago', at: 0 }, a.doc.lines[0]]
+        a.doc.remember(old)
+        expect(a.doc.lines.map((l) => l.text)).toEqual(['long ago', 'hi', 'hello'])
+        b.doc.receive([{ id: 'x:1', change: { chat: { text: 5, slot: 99 } as never } }])
+        expect(b.doc.lines[2]).toMatchObject({ text: '5', slot: 0, name: '' })
+    })
     it('takes an edit only once, however often it arrives', () => {
         const { game, a, b } = two(() => {})
         a.placeTap(480, 0, [])

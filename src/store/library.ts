@@ -1,5 +1,5 @@
 import type { Clip } from '../editor/clip'
-import type { Entry } from '../live/doc'
+import type { ChatLine, Entry } from '../live/doc'
 import { db } from './db'
 
 export interface SavedFile {
@@ -21,7 +21,7 @@ export interface Session extends SavedFile {
     /** How far the cut moved the music offset, in ms. */
     originalShift?: number
     /** The shared chart this is, with the edits that the server has not confirmed. */
-    live?: { room: string; unsent: Entry[] }
+    live?: { room: string; unsent: Entry[]; chat?: ChatLine[] }
 }
 export interface Preset {
     id: string

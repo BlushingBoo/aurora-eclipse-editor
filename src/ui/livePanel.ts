@@ -3,7 +3,7 @@ import { COLORS, liveTexts } from '../live/session'
 import { settings } from '../store/settings'
 import type { App } from './app'
 import { button, h, toast } from './dom'
-import { field, slider, text } from './panels'
+import { check, field, slider, text } from './panels'
 
 /** The name that others see. It is in the settings too. */
 export const liveName = (app: App) => field(t('web_live_name'), text(settings.liveName, (v) => app.setLiveName(v), t('web_live_person')))
@@ -15,6 +15,9 @@ export const liveEvery = () => {
     row.querySelector('input')!.addEventListener('pointerup', (e) => (e.target as HTMLElement).blur())
     return field(t('web_live_every'), row)
 }
+
+/** It is in the settings too. */
+export const chatPopups = () => check(t('web_chat_popups'), settings.chatPopups, (v) => (settings.chatPopups = v))
 
 /** "Edit together": invites others to the open chart and shows who is there. */
 export const livePanel = (app: App): Node[] => {
@@ -44,7 +47,7 @@ export const livePanel = (app: App): Node[] => {
         ...(progress !== undefined ? [h('p', { className: 'hint' }, `${t('web_live_song_loading')} ${Math.round(progress * 100)}%`), h('progress', { max: 1, value: progress })] : []),
         ...(song && progress === undefined ? [h('p', { className: 'hint warn' }, `${t('web_live_song_missing')} ${song.name}`),
             h('div', { className: 'row' }, button(t('web_live_song_again'), () => app.retrySong()), button(t('web_open_music'), () => void app.openMusic()))] : []),
-        name, liveEvery(), h('p', { className: 'hint' }, t('web_live_every_hint')),
+        name, liveEvery(), h('p', { className: 'hint' }, t('web_live_every_hint')), chatPopups(),
         button(t('web_live_leave'), () => void app.leaveLive()), h('p', { className: 'hint' }, t('web_live_leave_hint')),
     ]
 }

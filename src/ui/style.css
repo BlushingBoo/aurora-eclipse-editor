@@ -26,8 +26,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 #app { position: absolute; inset: var(--top, 0px) 0 var(--below, 0px); display: grid; }
 .typing .bottom .sheet { max-height: calc(100% - 8px); }
 /* A phone on its side has hardly any room left, so the panel gets all of it */
-.typing #app.rails:has(.sheet :focus) { grid-template-rows: 0 minmax(0, 1fr) 0; }
-.typing #app.rails:has(.sheet :focus) :is(.top, .bar) { display: none; }
+.typing #app.rails:has(:is(.sheet, .chat) :focus) { grid-template-rows: 0 minmax(0, 1fr) 0; }
+.typing #app.rails:has(:is(.sheet, .chat) :focus) :is(.top, .bar) { display: none; }
 .typing .rails .dock { overflow: hidden; }
 #app.rails { grid: 'top top top' calc(42px * var(--u)) 'left mid right' minmax(0, 1fr) 'bar bar bar' auto / calc(74px * var(--u)) minmax(0, 1fr) calc(74px * var(--u)); }
 #app.bottom { grid: 'top top' calc(44px * var(--u)) 'mid mid' minmax(0, 1fr) 'bar bar' auto 'left right' auto / 3fr 2fr; }
@@ -54,13 +54,28 @@ progress { width: 100%; accent-color: var(--blue); }
 .mid canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .status { position: absolute; left: 6px; top: 6px; right: 6px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; font-size: 12px; font-weight: 600; }
 /* The map shown while several fingers scroll needs the whole field */
-.mapped ~ :is(.status, .full) { visibility: hidden; }
+.mapped ~ :is(.status, .full, .chat) { visibility: hidden; }
 /* Over the floating preview, which often sits in the same corner */
 .mid > .full { position: absolute; top: 6px; z-index: 6; background: #11132ab3; }
 .stage:not(.float) { z-index: 7; }
 .status span { background: #11132ad9; border-radius: 5px; padding: 2px 7px; max-width: 45vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .armed { background: var(--pick); color: #2a2400; }
 .status .count { color: var(--pick); }
+/* Over the timeline and the preview, but touches beside it still reach those */
+.chat { position: absolute; z-index: 8; left: 6px; bottom: 6px; width: min(300px, 100% - 12px); max-height: calc(100% - 12px); display: flex; flex-direction: column; gap: 5px; pointer-events: none; }
+.paste-bar:not([hidden]) ~ .chat { bottom: 66px; max-height: calc(100% - 72px); }
+.chat .write { display: flex; gap: 4px; align-items: center; flex: none; }
+.chat .write > * { pointer-events: auto; }
+.chat .icon-btn { background: #11132ab3; position: relative; }
+.chat .icon-btn.on { background: var(--blue); }
+.chat input { flex: 1; background: #11132af2; min-height: calc(38px * var(--u)); }
+.chat .badge { position: absolute; right: -4px; top: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--bad); color: #2b0505; font: 700 11px/17px var(--font); text-align: center; }
+.chat .lines { display: grid; gap: 4px; align-content: start; justify-items: start; min-height: 0; font-size: 13px; }
+.chat .lines p { margin: 0; max-width: 100%; padding: 3px 8px; border-radius: 8px; background: #11132ad9; overflow-wrap: anywhere; }
+.chat .lines time { color: var(--dim); font-size: 10px; margin-left: 6px; }
+.chat .lines .waiting { opacity: 0.6; }
+.chat.open .lines { flex: 0 1 auto; max-height: 240px; padding: 6px; border-radius: 10px; background: #11132ae6; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; -webkit-user-select: text; user-select: text; }
+.chat.open .lines p { background: none; padding: 0 2px; }
 .paste-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; background: var(--panel); border-radius: 12px; padding: 6px; box-shadow: 0 4px 18px #0008; white-space: nowrap; font-size: 13px; }
 .paste-bar .hint { padding: 0 6px; color: var(--dim); }
 

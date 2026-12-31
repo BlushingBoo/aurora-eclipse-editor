@@ -46,6 +46,8 @@ const ICONS = {
     cog: 'M10.1 5.2L10.4 2.5L13.6 2.5L13.9 5.2L15.5 5.8L17.5 4.2L19.8 6.5L18.2 8.5L18.8 10.1L21.5 10.4L21.5 13.6L18.8 13.9L18.2 15.5L19.8 17.5L17.5 19.8L15.5 18.2L13.9 18.8L13.6 21.5L10.4 21.5L10.1 18.8L8.5 18.2L6.5 19.8L4.2 17.5L5.8 15.5L5.2 13.9L2.5 13.6L2.5 10.4L5.2 10.1L5.8 8.5L4.2 6.5L6.5 4.2L8.5 5.8zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
     lock: 'M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3M12 14.5v2',
     unlock: 'M5 11h14v9H5zM8 11V6a4 4 0 0 1 7.7-1.5M12 14.5v2',
+    chat: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7.5 9h9M7.5 12.5h6',
+    send: 'M4 4l17 8-17 8 3-8zM7 12h7',
     refresh: 'M20 5v5h-5M20 10a8 8 0 1 0 1 5',
 } as const
 export type IconName = keyof typeof ICONS
@@ -107,12 +109,17 @@ export const askText = (question: string, placeholder: string, yes: string, no: 
         i.focus()
     })
 
+type FieldProps = Partial<HTMLInputElement> & { aria?: Record<string, string> }
 /**
  * A one-line text field. It poses as a search field because Chrome on Android puts its
  * bar for passwords, cards and addresses above the keyboard for any other kind.
  */
-export const entry = (props: Partial<HTMLInputElement> & { aria?: Record<string, string> } = {}) => {
-    const i = h('input', { type: 'search', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done', role: 'textbox', ...props } as object)
+export const textField = (props: FieldProps = {}) =>
+    h('input', { type: 'search', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done', role: 'textbox', ...props } as object)
+
+/** A text field that is done with Enter and goes back to what it was with Escape. */
+export const entry = (props: FieldProps = {}) => {
+    const i = textField(props)
     let before = i.value
     i.addEventListener('focus', () => (before = i.value))
     // Not as an onkeydown that hands back a value: false would swallow the key

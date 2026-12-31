@@ -14,6 +14,7 @@ import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
 import { MAX_ZOOM, MIN_ZOOM, TimelineView, zoomStep } from '../timeline/view'
 import { IconName, ask, askText, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
+import { Chat } from './chat'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import type { Song } from '../live/change'
 import { COLORS, LiveError, LiveHooks, LiveSession, LiveState, liveTexts } from '../live/session'
@@ -141,6 +142,8 @@ export class App {
         document.addEventListener('fullscreenchange', () => {
             const now = document.fullscreenElement
             this.fullBtn.replaceChildren(icon(now ? 'unfull' : 'full'))
+            // Nothing outside of the preview is seen while that has the screen for itself
+            ;(now === this.stageEl ? this.stageEl : this.mid).append(this.chat.el)
             if (now === this.stageEl) this.closePanel()
             else this.placeSheet()
             this.stageEl.querySelector('.tools .full')?.replaceChildren(icon(now === this.stageEl ? 'unfull' : 'full'))
@@ -236,7 +239,9 @@ export class App {
         }, 'full')
         if (document.fullscreenElement) this.fullBtn.replaceChildren(icon('unfull'))
         this.fullBtn.hidden = !document.fullscreenEnabled
-        this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.fullBtn, this.pasteBar, this.stageEl)
+        this.chat = new Chat(this)
+        this.mid = h('div', { className: 'mid' }, this.canvas, this.statusEl, this.fullBtn, this.pasteBar, this.stageEl, this.chat.el)
+        this.chat.start(this.live?.doc.lines ?? [])
 
         const bar = this.buildBar()
         allowSecondFinger(top)
@@ -765,6 +770,7 @@ export class App {
         this.songEditor ??= new SongEditor(this, tab, () => (this.songEditor = undefined))
     }
     private songEditor?: SongEditor
+    private chat!: Chat
     togglePanel(id: PanelId) {
         if (this.sheet?.id === id) this.closePanel()
         else this.openPanel(id)
@@ -1089,7 +1095,7 @@ export class App {
         if (this.input.busy) return this.touchSession()
         try {
             const chart = await gzip(JSON.stringify(writeLevel(editor.score, settings.density)))
-            const live = this.live && { room: this.live.room, unsent: [...this.live.doc.waiting] }
+            const live = this.live && { room: this.live.room, unsent: [...this.live.doc.waiting], chat: this.live.doc.lines.filter((l) => !l.waiting) }
             this.session = { ...this.session, live: live ?? this.session.live, name: editor.fileName, time: Date.now(), chart, dirty: editor.dirty, cursor: Math.round(editor.cursor) }
             await library.saveSession(this.session)
             if (editor.dirty && Date.now() - this.lastAuto > settings.autosaveMinutes * 60_000) {
@@ -1307,6 +1313,9 @@ export class App {
         this.live = live
         this.editor.live = live.doc
         this.songAsked.clear()
+        const before = this.session.live?.room === live.room ? this.session.live.chat : undefined
+        if (before) live.doc.remember(before)
+        this.chat.start(live.doc.lines, before && new Set(before.map((l) => l.id)))
         setAddress('live', live.room)
         this.setLive('on')
         live.run()
@@ -1323,6 +1332,12 @@ export class App {
         this.touchSession()
         await live.leave()
     }
+    say(text: string) {
+        const { live } = this
+        live?.doc.say({ name: settings.liveName.trim().slice(0, 40), slot: live.slot, text, at: Date.now() })
+        this.chat.update()
+        this.touchSession()
+    }
     get liveLink() {
         return this.live && new URL('?live=' + this.live.room, location.origin + location.pathname).href
     }
@@ -1336,6 +1351,7 @@ export class App {
             busy: () => this.input.busy,
             adopt: (score) => this.editor.adopt(score),
             changed: () => this.showLive(),
+            chat: () => (this.chat.update(), this.touchSession()),
             song: (song) => void this.wantSong(song),
             songFile: async (id) => (id === this.session.musicId ? library.music(id) : undefined),
             gotSong: (song, file) => void this.keepSong(song, file),
@@ -1411,6 +1427,7 @@ export class App {
         const shown = JSON.stringify([this.liveState, settings.liveName, live && [live.room, live.offline, live.post.progress, this.songMissing, live.people.map((p) => [p.me, p.slot, p.here.name])]])
         if (shown === this.liveShown) return
         this.liveShown = shown
+        this.chat.update()
         if (live) {
             this.liveBtn.classList.toggle('off', live.offline)
             this.liveBtn.replaceChildren(...[{ slot: live.slot }, ...live.people].map((p) => h('i', { style: `background:${COLORS[p.slot]}` })))

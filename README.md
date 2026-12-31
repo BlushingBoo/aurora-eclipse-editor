@@ -61,6 +61,7 @@ Up to eight people can edit one chart at the same time ("Edit together" in the m
 
 - [api/live.js](api/live.js) keeps the shared charts in a Postgres database, which it finds through `DATABASE_URL`. `cursor-app.json` asks the host for one. The tables make themselves. `npm run dev` and `npm run preview` use a database in memory instead.
 - There are no open connections. Each browser asks for news over plain HTTP: about once a second (0.2 to 2 seconds, as everyone likes) while someone else is there and something happens, every 3 seconds when nothing does, every 6 seconds when alone for a while, and every 10 seconds from a tab in the background.
+- The chat in the bottom left corner sends its messages along with the edits, so it needs no requests of its own. They lie in the database with the edits. Whoever joins later sees them until the chart gets saved anew, every 400 edits or so; everyone else keeps the last 200 with their copy of the chart.
 - Songs never go through the server. Browsers hand them to each other directly over WebRTC. Where a network does not allow that, the editor asks for the file.
 - A room that nobody has used for 7 days is deleted when the next one is made.
 - [src/live/change.ts](src/live/change.ts) describes how edits are merged. Everyone applies the same edits in the same order, so everyone ends up with the same chart. `ROUNDS=2500 npx vitest run tests/live.test.ts --testTimeout 600000` tries it with a lot more random edits than usual.

@@ -70,6 +70,8 @@ export interface LiveHooks {
     /** Someone came, went or moved, or the connection changed. */
     changed: () => void
     /** The chart has got a song, maybe one that is missing here. */
+    /** Messages came, or one's own reached the server. */
+    chat: () => void
     song: (song: Song) => void
     songFile: (id: string) => Promise<Blob | undefined>
     gotSong: (song: Song, file: Blob) => void
@@ -254,8 +256,10 @@ export class LiveSession {
     /** Shows what has come, unless a finger is holding on to the chart right now. */
     flush() {
         if (!this.heldBack.length || (this.running && this.hooks.busy())) return
-        const next = this.doc.receive(this.heldBack.splice(0))
+        const news = this.heldBack.splice(0)
+        const next = this.doc.receive(news)
         if (!this.running) return
+        if (news.some((e) => e.change.chat)) this.hooks.chat()
         if (next) this.hooks.adopt(next)
         this.noteSong()
     }

@@ -24,7 +24,17 @@ export interface Song {
     name: string
 }
 
+/** A chat message. It travels among the edits, so it arrives once, in the same order for everyone, and needs no questions of its own. */
+export interface Said {
+    name: string
+    slot: number
+    text: string
+    /** When it was sent, by the sender's clock. */
+    at: number
+}
+
 export interface Change {
+    chat?: Said
     add?: Loose[]
     set?: [id: number, fields: Fields][]
     del?: number[]
