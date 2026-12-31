@@ -125,11 +125,18 @@ export class AudioEngine {
     get offset() {
         return this.editor.score.musicOffset / 1000
     }
+    /** How long sound takes to be heard, in seconds, according to the browser. */
+    get reported() {
+        return this.ctx.outputLatency || this.ctx.baseLatency || 0
+    }
+    /** The same with what the user added, since browsers often do not know what headphones do. */
+    get latency() {
+        return this.reported + (settings.delayPicture ? settings.soundDelay / 1000 : 0)
+    }
     /** Chart time the listener hears right now. */
     get time() {
         if (!this.playing) return this.from
-        const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0
-        return Math.max(this.from, this.from + (this.ctx.currentTime - this.startedAt - latency) * this.rate)
+        return Math.max(this.from, this.from + (this.ctx.currentTime - this.startedAt - this.latency) * this.rate)
     }
     private readonly steady = new SteadyClock()
     /** The same for a picture drawn at `at`, the time of its frame, without the jumps of the audio clock. */
@@ -320,7 +327,7 @@ export class AudioEngine {
         }
         s.start(t, from, to - from)
         s.onended = onEnd
-        return { position: () => from + Math.max(0, this.ctx.currentTime - t), stop: () => s.stop() }
+        return { position: () => from + Math.max(0, this.ctx.currentTime - t - this.latency), stop: () => s.stop() }
     }
 }
 

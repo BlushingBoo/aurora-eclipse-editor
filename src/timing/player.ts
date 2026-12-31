@@ -43,8 +43,7 @@ export class TimingPlayer {
 
     get time() {
         if (!this.playing) return this.at
-        const { ctx } = this.audio
-        return this.fold(this.unrolled(ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0)))
+        return this.fold(this.unrolled(this.audio.ctx.currentTime - this.audio.latency))
     }
     set time(t: number) {
         t = Math.min(this.length, Math.max(0, t))

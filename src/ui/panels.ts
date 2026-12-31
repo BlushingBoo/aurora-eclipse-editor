@@ -1,6 +1,7 @@
 import { readNumber } from './parse'
 import { liveEvery, liveName, livePanel } from './livePanel'
 import { marked } from './dialButton'
+import { delaySlider, openSoundDelay } from './soundDelay'
 import { partToSpeed, speedToPart, times } from './speed'
 import { colorField } from './color'
 import { Clip, clipRange } from '../editor/clip'
@@ -459,6 +460,7 @@ export const PANELS: Record<PanelId, Panel> = {
         title: () => t('web_playback'),
         body: (app) => {
             const vol = (k: 'volMaster' | 'volMusic' | 'volSe' | 'volMetronome') => slider(settings[k], 0, 1, 0.01, (v) => (setting(k)(v), app.audio.applyVolumes()), percent)
+            const late = check(t('web_delay_on'), settings.delayPicture, setting('delayPicture'))
             return [
                 field(t('web_speed'), slider(speedToPart(app.rate), 0, 1, 0.001, (p) => partToSpeed(p) !== app.rate && app.setRate(partToSpeed(p)), (p) => times(partToSpeed(p)), speedToPart(1))),
                 check(t('metronome'), settings.metronome, (v) => (setting('metronome')(v), app.audio.applyVolumes(), app.refreshBar())),
@@ -470,6 +472,11 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('volume_bgm'), vol('volMusic')),
                 field(t('volume_se'), vol('volSe')),
                 field(t('volume_metronome'), vol('volMetronome')),
+                heading(t('web_delay_title')),
+                late,
+                field(t('web_sound_delay'), delaySlider(() => (late.querySelector('input')!.checked = true))),
+                button(t('web_delay_find') + '…', () => void openSoundDelay(app, () => app.openPanel('playback'))),
+                hint(t('web_delay_hint')),
             ]
         },
     },

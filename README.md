@@ -45,6 +45,8 @@ On touch, one finger edits and two fingers scroll or zoom. In the strips on both
 
 While the song is not playing, tapping the timeline, placing or dragging notes and stepping with the arrow keys lets a moment of the song be heard at that spot. The settings turn that off, and the playback settings also set how long it lasts.
 
+Bluetooth headphones play everything late, music and sounds alike, and browsers often do not know by how much. The playback settings can make the picture wait for the sound, and find the delay by tapping along to clicks.
+
 The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
 
 ## Load from Sonolus

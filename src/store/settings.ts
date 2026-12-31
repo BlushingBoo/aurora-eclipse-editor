@@ -68,6 +68,9 @@ const defaults = {
     /** Whether tapping the timeline lets the song be heard there, and for how many milliseconds. */
     hearSong: true,
     hearMs: 500,
+    /** Whether the picture waits for sound that arrives late, as with Bluetooth, and by how many ms more than the browser knows of. */
+    delayPicture: false,
+    soundDelay: 0,
     mp3Kbps: 192,
     autosaveMinutes: 2,
     /** What others see when editing together. */

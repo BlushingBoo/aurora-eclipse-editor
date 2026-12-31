@@ -171,7 +171,7 @@ input[type='range'] { width: 100%; accent-color: var(--blue); height: 28px; touc
 .channel input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 26px; border-radius: 6px; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
 .channel input[type='range']::-moz-range-thumb { width: 12px; height: 26px; border: 0; border-radius: 6px; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
 .ranged { display: grid; grid-template-columns: 1fr 46px; align-items: center; gap: 6px; }
-.ranged output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+.ranged output { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--dim); }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
 .row input, .row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -268,3 +268,9 @@ a.btn { color: inherit; text-decoration: none; text-align: center; }
 @media (max-height: 430px) { #app.rails { grid-template-rows: calc(36px * var(--u)) minmax(0, 1fr) auto; } .rails .dock { grid-auto-rows: minmax(calc(34px * var(--u)), 1fr); align-content: stretch; } .rails .fan-btn .cap { display: none; } .bar { display: flex; } .bar .line { flex: none; } .bar .line > * { flex: none; } .transport { order: 1; flex: 1; } .icon-btn { height: calc(32px * var(--u)); } }
 @media (prefers-reduced-motion: reduce) { .orb { animation: none; } }
 .off { opacity: 0.3; pointer-events: none; }
+.sound-delay { width: min(400px, calc(100vw - 24px)); }
+.tap-pad { width: 100%; min-height: 84px; font-size: 18px; touch-action: none; -webkit-user-select: none; user-select: none; }
+.swing { position: relative; height: 26px; margin: 16px 12px 6px; border-bottom: 1px solid var(--line); }
+.swing::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--dim); }
+.swing i { position: absolute; top: 5px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--dim); }
+.swing i.on { background: var(--blue); box-shadow: 0 0 0 4px #4a94ff66; }
