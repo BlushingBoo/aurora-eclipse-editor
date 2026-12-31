@@ -12,7 +12,7 @@ import { download, library, SavedFile, Session } from '../store/library'
 import { borrowLook, defaultLook, onSettings, returnLook, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
-import { TimelineView } from '../timeline/view'
+import { MAX_ZOOM, MIN_ZOOM, TimelineView } from '../timeline/view'
 import { IconName, ask, askText, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import type { Song } from '../live/change'
@@ -421,7 +421,7 @@ export class App {
             this.audio.applyVolumes()
         }, 'metro')
         this.timeEl = h('span', { className: 'time' })
-        const [low, range] = [0.25, Math.log(8 / 0.25)]
+        const [low, range] = [MIN_ZOOM, Math.log(MAX_ZOOM / MIN_ZOOM)]
         this.zoom = dialButton({
             name: t('zoom'), icon: 'zoom', get: () => settings.zoom, set: (v) => this.input.zoomTo(v), show: (v) => Math.round(v * 100) + '%',
             toPart: (v) => Math.log(v / low) / range,

@@ -3,7 +3,7 @@ import { applyMod, giveSounds, Mod, STEPPING_MODS } from '../editor/mods'
 import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
 import { settings } from '../store/settings'
 import { Press, watchPresses } from '../ui/fingers'
-import { Box, Ghost, TimelineView } from './view'
+import { Box, Ghost, MAX_ZOOM, MIN_ZOOM, TimelineView } from './view'
 
 interface Finger {
     x: number
@@ -44,6 +44,8 @@ const PICKS: [Mod, PickMode][] = [
 ]
 const SLOP = 8
 const DOUBLE_TAP = 320
+/** What a mouse wheel scrolls at least with each notch, in pixels. */
+const NOTCH = 40
 /** A second finger often lands a little later, and scrolling should stay silent. */
 const HEAR_AFTER = 110
 
@@ -660,7 +662,7 @@ export class TimelineInput {
     }
     zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
         const following = this.view.playing && settings.followCursor && Math.abs(this.view.y(this.editor.cursor) - this.view.anchorY) < 40
-        settings.zoom = Math.min(8, Math.max(0.25, Math.round(zoom * 100) / 100))
+        settings.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(zoom * 100) / 100))
         // Zooming in the middle of playback must not push the view off the cursor
         if (following) return this.view.invalidate()
         this.view.scrollTo(tick - (this.view.anchorY - y) / this.view.pxPerTick)
@@ -681,7 +683,12 @@ export class TimelineInput {
         e.preventDefault()
         const p = this.point(e)
         const delta = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 24 : 1)
-        if (e.ctrlKey || e.metaKey) return this.zoomTo(settings.zoom * Math.exp(-delta / 500), p.y)
+        if (e.ctrlKey || e.metaKey) {
+            // A notch of a wheel is a step of 10%. Touchpads send many small bits, which zoom smoothly
+            if (Math.abs(delta) < NOTCH) return this.zoomTo(settings.zoom * Math.exp(-delta / 500), p.y)
+            const tenths = settings.zoom * 10
+            return this.zoomTo((delta < 0 ? Math.floor(tenths + 1.001) : Math.ceil(tenths - 1.001)) / 10, p.y)
+        }
         this.view.scrollTo(this.view.scroll - (delta * (e.shiftKey ? 4 : 1)) / this.view.pxPerTick)
         if (this.drag) this.update(this.last)
         else if (this.view.hover) {

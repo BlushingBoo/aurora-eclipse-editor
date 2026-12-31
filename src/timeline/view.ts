@@ -23,6 +23,7 @@ export interface Ghost {
 }
 
 const PX_PER_BEAT = 96
+export const [MIN_ZOOM, MAX_ZOOM] = [0.1, 8]
 /** Room under the first line, enough for the cursor's marker. */
 const START_MARGIN = 20
 /** Space above and below the map. */
@@ -509,7 +510,7 @@ export class TimelineView {
             ctx.strokeStyle = c.beat
             ctx.globalAlpha = 0.6
             ctx.beginPath()
-            for (let t = start + beat; t < end - 1; t += beat) this.line(t)
+            if (beat * this.pxPerTick > 4) for (let t = start + beat; t < end - 1; t += beat) this.line(t)
             ctx.stroke()
             ctx.globalAlpha = 1
             ctx.lineWidth = 2
