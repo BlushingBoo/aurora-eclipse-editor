@@ -10,7 +10,7 @@
  * - A deleted object stays deleted.
  * - Holds, tempos, time signatures and layers are mended if two edits do not fit together.
  */
-import { arrangeHold } from '../editor/draft'
+import { arrangeHold, keepSkipsInside } from '../editor/draft'
 import { Timing } from '../model/tempo'
 import { byTickLane, GroupedObj, Hold, isGrouped, Layer, Note, Obj, Score } from '../model/types'
 
@@ -233,13 +233,13 @@ const mendHolds = (before: Score, objs: Map<number, Obj>, holds: Map<number, Hol
     // All of them go first: a hold can get the number that another one had until now
     const listedAs = new Map([...pieces.keys()].map((id) => [id, holds.get(id)]))
     for (const id of pieces.keys()) holds.delete(id)
-    for (const [id, all] of pieces) {
+    for (const [id, found] of pieces) {
+        const all = keepSkipsInside(objs, found).sort((a, b) => byTickLane(a, b) || a.id - b.id)
         if (all.length < 2) {
             // A piece alone is what is left of a hold that someone else deleted
             for (const n of all) objs.delete(n.id)
             continue
         }
-        all.sort((a, b) => byTickLane(a, b) || a.id - b.id)
         const h = listedAs.get(id)
         const listed = h && [h.start, ...h.mids, h.end]
         const complete = !!listed && h.start === id && listed.length === all.length && all.every((n) => listed.includes(n.id))

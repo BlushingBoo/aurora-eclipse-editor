@@ -9,6 +9,20 @@ export interface Ids {
 }
 export const SLOTS = 8
 
+/** As in MMW4A, skips stay between the first and the last piece of the outline. Gives the pieces back. */
+export const keepSkipsInside = (objs: Map<number, Obj>, all: Note[]) => {
+    const ticks = all.filter((n) => n.step !== 'skip').map((n) => n.tick)
+    const [min, max] = [Math.min(...ticks), Math.max(...ticks)]
+    if (ticks.length < 2) return all
+    return all.map((n) => {
+        const tick = Math.min(max, Math.max(min, n.tick))
+        if (tick === n.tick) return n
+        const next = { ...n, tick }
+        objs.set(n.id, next)
+        return next
+    })
+}
+
 /** Links the pieces of a hold in order of time: the first and the last of the outline are its start and end. */
 export const arrangeHold = (objs: Map<number, Obj>, holds: Map<number, Hold>, id: number, all: Note[]) => {
     let solid = all.filter((n) => n.step !== 'skip')
@@ -168,7 +182,7 @@ export class Draft implements Score {
     private normalizeHold(id: number) {
         const h = this.holds.get(id)
         if (!h) return
-        const all = [h.start, ...h.mids, h.end].map((x) => this.note(x)!).filter(Boolean).sort(byTickLane)
+        const all = keepSkipsInside(this.objs, [h.start, ...h.mids, h.end].map((x) => this.note(x)!).filter(Boolean)).sort(byTickLane)
         if (all.length < 2 || this.sameOrder(id, h, all)) return
         arrangeHold(this.objs, this.holds, id, all)
     }

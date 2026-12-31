@@ -77,6 +77,24 @@ describe('holds', () => {
         expect(new Set(n.map((x) => x.hold))).toEqual(new Set([n[0].id]))
         expect(readLevel(writeLevel(e.score)).holds).toEqual(e.score.holds)
     })
+    test('skips stay inside their hold, whichever piece is dragged', () => {
+        hold(2)
+        const [start, skip, , end] = notes().map((n) => n.id)
+        e.apply([skip], ['skip'])
+        const drag = (id: number, by: number) => {
+            const s = e.moved(e.score, new Set([id]), id, by, 0)
+            const [h] = s.holds.values()
+            expect([h.start, h.end]).toEqual([start, end])
+            return (s.objs.get(skip) as Note).tick
+        }
+        expect(drag(skip, 4800)).toBe(960)
+        expect(drag(skip, 120)).toBe(360)
+        expect(drag(start, 360)).toBe(360)
+        e.placeTap(4800, 0)
+        e.commit('Move', e.score, e.moved(e.score, new Set([start, skip, notes()[2].id, end]), start, 1920, 0))
+        expect(drag(skip, -9999)).toBe(1920)
+        expect(readLevel(writeLevel(e.score)).holds).toEqual(e.score.holds)
+    })
 })
 
 describe('sublayers', () => {

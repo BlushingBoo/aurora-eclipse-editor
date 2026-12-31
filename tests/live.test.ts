@@ -34,6 +34,9 @@ const sound = (s: Score) => {
             must(n?.kind === 'note' && n.role === role && n.hold === id && !inHold.has(x), `piece ${x} of hold ${id} is ${JSON.stringify(n)}`)
             inHold.add(x)
         }
+        const pieces = [h.start, ...h.mids, h.end].map((x) => s.objs.get(x) as Note)
+        const ticks = pieces.filter((n) => n.step !== 'skip').map((n) => n.tick)
+        must(pieces.every((n) => n.tick >= Math.min(...ticks) && n.tick <= Math.max(...ticks)), `skip left hold ${id}`)
     }
     const once = new Set<string>()
     for (const o of s.objs.values()) {
