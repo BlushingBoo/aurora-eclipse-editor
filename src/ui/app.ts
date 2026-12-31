@@ -12,7 +12,7 @@ import { download, library, SavedFile, Session } from '../store/library'
 import { borrowLook, defaultLook, onSettings, returnLook, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
-import { MAX_ZOOM, MIN_ZOOM, TimelineView } from '../timeline/view'
+import { MAX_ZOOM, MIN_ZOOM, TimelineView, zoomStep } from '../timeline/view'
 import { IconName, ask, askText, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import type { Song } from '../live/change'
@@ -430,7 +430,7 @@ export class App {
                 // Easy to get back to
                 return Math.abs(Math.log(zoom)) < 0.05 ? 1 : zoom
             },
-            step: (v, way) => v * 1.1 ** way,
+            step: zoomStep,
         })
         this.speed = dialButton({
             name: t('web_speed'), icon: 'speed', get: () => this.rate, set: (v) => this.setRate(v), show: times,

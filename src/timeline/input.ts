@@ -3,7 +3,7 @@ import { applyMod, giveSounds, Mod, STEPPING_MODS } from '../editor/mods'
 import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
 import { settings } from '../store/settings'
 import { Press, watchPresses } from '../ui/fingers'
-import { Box, Ghost, MAX_ZOOM, MIN_ZOOM, TimelineView } from './view'
+import { Box, Ghost, MAX_ZOOM, MIN_ZOOM, TimelineView, zoomStep } from './view'
 
 interface Finger {
     x: number
@@ -686,8 +686,7 @@ export class TimelineInput {
         if (e.ctrlKey || e.metaKey) {
             // A notch of a wheel is a step of 10%. Touchpads send many small bits, which zoom smoothly
             if (Math.abs(delta) < NOTCH) return this.zoomTo(settings.zoom * Math.exp(-delta / 500), p.y)
-            const tenths = settings.zoom * 10
-            return this.zoomTo((delta < 0 ? Math.floor(tenths + 1.001) : Math.ceil(tenths - 1.001)) / 10, p.y)
+            return this.zoomTo(zoomStep(settings.zoom, delta < 0 ? 1 : -1), p.y)
         }
         this.view.scrollTo(this.view.scroll - (delta * (e.shiftKey ? 4 : 1)) / this.view.pxPerTick)
         if (this.drag) this.update(this.last)

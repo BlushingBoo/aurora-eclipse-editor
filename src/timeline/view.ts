@@ -24,6 +24,8 @@ export interface Ghost {
 
 const PX_PER_BEAT = 96
 export const [MIN_ZOOM, MAX_ZOOM] = [0.1, 8]
+/** The next full 10% from a zoom, for the wheel and the buttons. */
+export const zoomStep = (zoom: number, way: -1 | 1) => (way > 0 ? Math.floor(zoom * 10 + 1.001) : Math.ceil(zoom * 10 - 1.001)) / 10
 /** Room under the first line, enough for the cursor's marker. */
 const START_MARGIN = 20
 /** Space above and below the map. */
