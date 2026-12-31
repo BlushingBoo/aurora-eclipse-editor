@@ -9,6 +9,8 @@ import { writeLevel } from '../model/write'
 import { settings } from '../store/settings'
 import { Clip, clipCenter, clipRange, flipClip, flipObj, makeClip, pasteClip } from './clip'
 import { Draft } from './draft'
+import { takeBack } from '../live/change'
+import type { LiveDoc } from '../live/doc'
 import { applyMod, giveSounds, Mod, PICK_MODS, SELECT_MODS } from './mods'
 
 export type Tool = 'select' | 'tap' | 'hold' | 'tick' | 'speed' | 'skip' | 'nhider' | 'chider' | 'sig' | 'bpm' | 'wp'
@@ -17,7 +19,8 @@ export type Topic = 'score' | 'select' | 'view' | 'tool' | 'mods' | 'cursor' | '
 
 interface Past {
     label: string
-    score: Score
+    before: Score
+    after: Score
 }
 
 const HISTORY_LIMIT = 300
@@ -43,6 +46,8 @@ export class Editor {
     fileName = ''
     dirty = false
     lastBpm = 160
+    /** Set while others edit the same chart. */
+    live?: LiveDoc
 
     private past: Past[] = []
     private future: Past[] = []
@@ -59,6 +64,7 @@ export class Editor {
     // ---- files ----------------------------------------------------------
 
     load(score: Score, fileName: string) {
+        this.live = undefined
         this.score = score
         this.timing = new Timing(score)
         this.sel.clear()
@@ -103,17 +109,18 @@ export class Editor {
         return true
     }
     draft(base: Score, fn: (d: Draft) => void): Score | undefined {
-        const d = new Draft(base)
+        const d = new Draft(base, this.live?.ids)
         fn(d)
         const next = d.finish()
         return sameScore(base, next) ? undefined : next
     }
     commit(label: string, base: Score, next: Score) {
-        this.past.push({ label, score: base })
+        this.past.push({ label, before: base, after: next })
         if (this.past.length > HISTORY_LIMIT) this.past.shift()
         this.future = []
         this.dirty = true
         this.show(next)
+        this.live?.local(base, next)
         this.emit('file')
     }
     /** Shows a score without recording it, e.g. in the middle of a drag. */
@@ -126,6 +133,21 @@ export class Editor {
         this.emit('score')
         if (lost) this.emit('select')
     }
+    /** Shows the chart as others have changed it. What is only one's own view stays. */
+    adopt(next: Score) {
+        const now = this.score.layers
+        const layers = next.layers.map((l) => {
+            const hidden = now.find((x) => x.key === l.key)?.hidden ?? false
+            return hidden === l.hidden ? l : { ...l, hidden }
+        })
+        const layer = layers.findIndex((l) => l.key === now[this.layer]?.key)
+        const moved = layer !== this.layer
+        this.layer = layer < 0 ? Math.max(0, Math.min(this.layer, layers.length - 1)) : layer
+        this.dirty = true
+        this.show({ ...next, layers })
+        this.emit('file')
+        if (moved) this.emit('view')
+    }
     get undoLabel() {
         return this.past[this.past.length - 1]?.label
     }
@@ -133,17 +155,21 @@ export class Editor {
         return this.future[this.future.length - 1]?.label
     }
     undo() {
-        this.step(this.past, this.future)
+        const p = this.past.pop()
+        if (p) this.step(p, this.future, p.after, p.before)
     }
     redo() {
-        this.step(this.future, this.past)
+        const p = this.future.pop()
+        if (p) this.step(p, this.past, p.before, p.after)
     }
-    private step(from: Past[], to: Past[]) {
-        const p = from.pop()
-        if (!p) return
-        to.push({ label: p.label, score: this.score })
+    private step(p: Past, onto: Past[], from: Score, to: Score) {
+        onto.push(p)
         this.dirty = true
-        this.show(p.score)
+        const now = this.score
+        // With others around only one's own edit goes back, and only where nobody has changed it since
+        const next = this.live ? takeBack(now, from, to) : to
+        this.show(next)
+        this.live?.local(now, next)
         this.emit('file')
     }
 
@@ -528,7 +554,7 @@ export class Editor {
 
     addLayer(name: string) {
         const unique = uniqueName(name.trim() || 'layer', this.score.layers.map((l) => l.name))
-        this.edit('Create layer', (d) => (d.layers = [...d.layers, { name: unique, speed: '', hidden: false }]))
+        this.edit('Create layer', (d) => (d.layers = [...d.layers, { key: crypto.randomUUID().slice(0, 8), name: unique, speed: '', hidden: false }]))
         return this.score.layers.length - 1
     }
     patchLayer(i: number, change: { name?: string; speed?: string; hidden?: boolean }) {
@@ -560,8 +586,10 @@ export class Editor {
     dropLayer(i: number, merge: boolean) {
         if (this.score.layers.length < 2 || (merge && i === 0)) return
         this.edit(merge ? 'Merge layer' : 'Delete layer', (d) => {
-            for (const o of [...d.objs.values()]) {
-                if (!isGrouped(o)) continue
+            for (const id of [...d.objs.keys()]) {
+                // Deleting the start of a hold has taken the rest of it along
+                const o = d.objs.get(id)
+                if (!o || !isGrouped(o)) continue
                 if (o.layer === i && !merge) d.remove(o.id)
                 else if (o.layer >= i) d.patch<Obj>(o, { layer: o.layer === i ? i - 1 : o.layer - 1 })
             }

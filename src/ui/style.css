@@ -39,6 +39,13 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .icon-btn:hover { color: var(--text); background: var(--raised); }
 .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
 .icon-btn.on { color: var(--night); background: var(--blue); }
+.live-btn { flex: none; display: flex; align-items: center; min-width: 30px; height: 32px; padding: 0 8px; border-radius: 9px; background: var(--raised); justify-content: center; }
+.live-btn i, .who { width: 11px; height: 11px; border-radius: 50%; box-shadow: 0 0 0 2px var(--raised); flex: none; }
+.live-btn i + i { margin-left: -3px; }
+.live-btn.off { opacity: 0.45; }
+.person { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 4px; }
+.person .main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+progress { width: 100%; accent-color: var(--blue); }
 .switch { display: flex; border-radius: 9px; background: var(--night); padding: 3px; flex: none; }
 .switch button { padding: calc(5px * var(--u)) calc(12px * var(--u)); font-size: max(11px, calc(14px * var(--u))); border-radius: 7px; color: var(--dim); font-weight: 600; }
 .switch button.on { background: var(--blue); color: #061026; }

@@ -1,4 +1,5 @@
 import { readNumber } from './parse'
+import { livePanel } from './livePanel'
 import { partToSpeed, speedToPart, times } from './speed'
 import { colorField } from './color'
 import { Clip, clipRange } from '../editor/clip'
@@ -19,7 +20,7 @@ import { sonolusPanel } from './sonolusPanel'
 
 export type PanelId =
     | 'menu' | 'chart' | 'properties' | 'layers' | 'moveLayer' | 'waypoints' | 'presets' | 'stats' | 'comments'
-    | 'settings' | 'preview' | 'history' | 'files' | 'sonolus' | 'export' | 'bpm' | 'playback'
+    | 'settings' | 'preview' | 'history' | 'files' | 'sonolus' | 'live' | 'export' | 'bpm' | 'playback'
 
 export interface Panel {
     title: () => string
@@ -279,6 +280,7 @@ export const PANELS: Record<PanelId, Panel> = {
                     button(t('web_open_music'), () => void app.openMusic()),
                     tile('files', t('open_recent')),
                     tile('sonolus', t('web_sonolus')),
+                    tile('live', t('web_live')),
                     button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
                 h('div', { className: 'tiles' },
                     tile('chart', t('chart_properties')),
@@ -552,6 +554,7 @@ export const PANELS: Record<PanelId, Panel> = {
             return [recent, button(t('clear'), () => void library.clearRecent().then(() => recent.replaceChildren())), heading(t('web_autosaves')), autos]
         },
     },
+    live: { title: () => t('web_live'), body: livePanel },
     sonolus: { title: () => t('web_sonolus'), body: sonolusPanel },
     export: { title: () => t('web_export_video'), body: exportPanel },
     bpm: {

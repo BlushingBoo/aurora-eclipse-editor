@@ -27,6 +27,7 @@ npm run build    # type check, then a static site in dist/
 | `src/audio` | Playback, hit sounds, MP3 cutter |
 | `src/timing` | Timing editor: tempo sections, spectrogram |
 | `src/tempoDetect` | Beat and tempo detection from Next SEKAI Editor. Its model is in `public/tempo-detect` and loads on first use |
+| `src/live` | Editing together |
 | `src/preview` | Bowl preview, video export |
 | `src/ui` | Layout, fan-out buttons, panels, keyboard |
 | `src/i18n` | `*.json` comes from MMW4A (`scripts/import-desktop-strings.mjs`), `web.ts` holds the web-only strings |
@@ -49,6 +50,16 @@ The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up an
 A link to the editor can open a level right away: `?level=131` for level 131 on coconut.sonolus.com, or `?level=` followed by any level link, such as `?level=https://coconut.sonolus.com/aurora-eclipse/levels/coconut-aurora-eclipse-131`. "Copy editor link" in the "Load from Sonolus" panel makes them.
 
 Sonolus servers do not let other websites read them, so the editor fetches levels through a small function on its own host, [api/sonolus.js](api/sonolus.js). Vercel runs it as it is, `npm run dev` and `npm run preview` do too. On a host that only serves files the editor explains how to fetch a level by hand. The function only reaches `sonolus.com` and its subdomains; the environment variable `SONOLUS_HOSTS` adds more, separated by commas.
+
+## Edit together
+
+Up to eight people can edit one chart at the same time ("Edit together" in the menu). Whoever has the invite link, `?live=…`, can edit.
+
+- [api/live.js](api/live.js) keeps the shared charts in a Postgres database, which it finds through `DATABASE_URL`. `cursor-app.json` asks the host for one. The tables make themselves. `npm run dev` and `npm run preview` use a database in memory instead.
+- There are no open connections. Each browser asks for news over plain HTTP: about once a second while someone else is there and something happens, every 3 seconds when nothing does, every 6 seconds when alone for a while, and every 10 seconds from a tab in the background.
+- Songs never go through the server. Browsers hand them to each other directly over WebRTC. Where a network does not allow that, the editor asks for the file.
+- A room that nobody has used for 7 days is deleted when the next one is made.
+- [src/live/change.ts](src/live/change.ts) describes how edits are merged. Everyone applies the same edits in the same order, so everyone ends up with the same chart. `ROUNDS=2500 npx vitest run tests/live.test.ts --testTimeout 600000` tries it with a lot more random edits than usual.
 
 ## License
 

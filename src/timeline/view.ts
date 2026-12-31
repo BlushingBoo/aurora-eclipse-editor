@@ -53,6 +53,8 @@ export class TimelineView {
     hover?: { tick: number; lane: number }
     backgroundUrl?: string
     peaks?: { data: Float32Array; perSec: number }
+    /** The people this chart is being edited with. */
+    others: { name: string; color: string; tick: number; sel: ReadonlySet<number> }[] = []
     playing = false
     /** The selection is being dragged. */
     moving = false
@@ -376,8 +378,10 @@ export class TimelineView {
         for (const pass of [false, true])
             for (const o of visible) if (!isTiming(o) && front(o) === pass && shown(o)) this.drawObj(o, pass ? 1 : 0.35)
         for (const o of visible) if (isTiming(o)) this.drawTiming(o)
+        for (const p of this.others) for (const o of visible) if (p.sel.has(o.id)) this.drawSelected(o, p.color)
         for (const o of visible) if ((this.preview ?? editor.sel).has(o.id)) this.drawSelected(o)
         this.drawGhost()
+        for (const p of this.others) this.drawOther(p)
         this.drawCursor()
         this.drawBounds()
         if (this.box) this.drawBox(this.box)
@@ -729,10 +733,10 @@ export class TimelineView {
         ctx.textAlign = 'left'
     }
 
-    private drawSelected(o: Obj) {
+    private drawSelected(o: Obj, color = '#ffe14d') {
         const { ctx } = this
-        ctx.strokeStyle = '#ffe14d'
-        ctx.fillStyle = '#ffe14d22'
+        ctx.strokeStyle = color
+        ctx.fillStyle = color + '22'
         ctx.lineWidth = 2
         if (isTiming(o)) {
             const c = this.chip(o)
@@ -775,6 +779,32 @@ export class TimelineView {
         ctx.lineTo(this.width, this.y(tick))
         ctx.stroke()
         ctx.globalAlpha = 1
+    }
+
+    /** Where someone else is, with their name on the line. */
+    private drawOther(p: (typeof this.others)[number]) {
+        const { ctx, left, right } = this
+        const y = this.y(p.tick)
+        if (y < -20 || y > this.height + 20) return
+        ctx.strokeStyle = ctx.fillStyle = p.color
+        ctx.lineWidth = 2
+        ctx.setLineDash([6, 5])
+        ctx.beginPath()
+        ctx.moveTo(left, y)
+        ctx.lineTo(right, y)
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.font = `700 11px ${FONT}`
+        const name = this.fit(p.name, 110)
+        const w = ctx.measureText(name).width + 10
+        // Right side: waypoints have their names on the left
+        const at = right - w
+        round(ctx, at, y - 16, w, 16, 4)
+        ctx.fill()
+        ctx.fillStyle = '#10141b'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(name, at + 5, y - 7.5)
     }
 
     get handleY() {
@@ -866,6 +896,17 @@ export class TimelineView {
         ctx.strokeStyle = '#fff'
         ctx.lineWidth = 2
         ctx.stroke()
+
+        // Where the others are
+        for (const p of this.others) {
+            const at = y(p.tick)
+            ctx.fillStyle = p.color
+            round(ctx, x0 - 6, at - 2, track + 12, 4, 2)
+            ctx.fill()
+            ctx.beginPath()
+            ctx.arc(x0 + track + 8, at, 5, 0, 7)
+            ctx.fill()
+        }
 
         // The waypoint whose section is in view stands out
         const current = points.reduce<Obj | undefined>((a, o) => (o.tick <= this.scroll + 1 ? o : a), undefined)

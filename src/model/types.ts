@@ -108,6 +108,8 @@ export interface Hold {
 }
 
 export interface Layer {
+    /** Tells layers apart while others rename or move them. Never saved. */
+    key: string
     name: string
     /** Player speed override, empty when unset. */
     speed: string
@@ -158,7 +160,7 @@ export const newScore = (): Score => {
     return {
         life: DEFAULT_LIFE,
         musicOffset: 0,
-        layers: [{ name: 'default', speed: '', hidden: false }],
+        layers: [{ key: 'l0', name: 'default', speed: '', hidden: false }],
         objs,
         holds: new Map(),
     }

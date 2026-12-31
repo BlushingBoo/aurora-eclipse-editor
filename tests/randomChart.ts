@@ -12,9 +12,9 @@ export const randomChart = (seed: number): Score => {
     s.life = 10 + int(50)
     s.musicOffset = int(2000) - 1000
     s.layers = [
-        { name: 'default', speed: '', hidden: false },
-        { name: 'fast', speed: '12.5', hidden: false },
-        { name: 'third', speed: '', hidden: false },
+        { key: 'l0', name: 'default', speed: '', hidden: false },
+        { key: 'l1', name: 'fast', speed: '12.5', hidden: false },
+        { key: 'l2', name: 'third', speed: '', hidden: false },
     ]
     let other = OTHER_ID_BASE + 10
     const used = new Set<string>()

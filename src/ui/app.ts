@@ -15,6 +15,8 @@ import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
 import { IconName, ask, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
+import type { Song } from '../live/change'
+import { COLORS, LiveError, LiveHooks, LiveSession, LiveState, liveTexts } from '../live/session'
 import { levelLink } from './levelLink'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
@@ -63,6 +65,14 @@ interface Action {
     run: () => void
 }
 
+/** Puts something into the page's address, or takes it out. */
+const setAddress = (key: string, value?: string) => {
+    const url = new URL(location.href)
+    if (value) url.searchParams.set(key, value)
+    else url.searchParams.delete(key)
+    if (url.href !== location.href) history.replaceState(null, '', url)
+}
+
 export class App {
     readonly editor = new Editor()
     readonly audio = new AudioEngine(this.editor)
@@ -87,6 +97,13 @@ export class App {
     /** Playback speed. The audio takes a moment to follow. */
     rate = 1
     private speed!: ReturnType<typeof dialButton>
+    live?: LiveSession
+    liveState: LiveState = 'off'
+    private liveBtn!: HTMLButtonElement
+    /** How often each person was asked for the song without success. */
+    private songAsked = new Map<string, number>()
+    /** The song has arrived and is being opened. */
+    private songOpening = false
     private seekEl!: HTMLElement
     private fillEl!: HTMLElement
     private knobEl!: HTMLElement
@@ -195,11 +212,12 @@ export class App {
         this.modFans = []
         this.lastTime = -1
         this.nameEl = h('div', { className: 'name' })
+        this.liveBtn = h('button', { type: 'button', className: 'live-btn', hidden: true, title: t('web_live'), onclick: () => this.togglePanel('live') })
         this.undoBtn = iconButton('undo', t('undo'), () => this.editor.undo())
         this.redoBtn = iconButton('redo', t('redo'), () => this.editor.redo())
         const tab = (id: 'timeline' | 'preview') => h('button', { type: 'button', data: { tab: id }, onclick: () => this.show(id) }, t(id))
         const top = h('div', { className: 'top' },
-            iconButton('menu', t('web_menu'), () => this.togglePanel('menu')), this.nameEl, this.undoBtn, this.redoBtn,
+            iconButton('menu', t('web_menu'), () => this.togglePanel('menu')), this.nameEl, this.liveBtn, this.undoBtn, this.redoBtn,
             h('div', { className: 'switch' }, tab('timeline'), tab('preview')))
 
         this.statusEl = h('div', { className: 'status' })
@@ -225,6 +243,7 @@ export class App {
         this.layout()
         this.show(this.showing)
         this.refresh()
+        this.showLive()
     }
 
     /** Fetches the pictures of every fan before one is opened. */
@@ -643,6 +662,8 @@ export class App {
     private lastText = 0
     private tick(at = performance.now()) {
         const { audio, editor, view } = this
+        // Edits of others wait until no finger holds on to the chart
+        this.live?.flush()
         const now = audio.playing ? audio.frameTime(at) : this.now
         if (audio.playing) {
             editor.cursor = editor.timing.toTick(now)
@@ -954,6 +975,11 @@ export class App {
     private jumpComment(by: 1 | -1) {
         this.jumpTo([...this.editor.score.objs.values()].filter((o) => isGrouped(o) && o.marker).map((o) => o.tick), by)
     }
+    goTo(tick: number) {
+        this.pause()
+        this.seek(tick)
+        this.view.scrollTo(tick)
+    }
     private jumpWaypoint(by: 1 | -1) {
         this.jumpTo(ofKind(this.editor.score, 'wp').map((w) => w.tick), by)
     }
@@ -1025,7 +1051,8 @@ export class App {
         if (this.input.busy) return this.touchSession()
         try {
             const chart = await gzip(JSON.stringify(writeLevel(editor.score, settings.density)))
-            this.session = { ...this.session, name: editor.fileName, time: Date.now(), chart, dirty: editor.dirty, cursor: Math.round(editor.cursor) }
+            const live = this.live && { room: this.live.room, unsent: [...this.live.doc.waiting] }
+            this.session = { ...this.session, live: live ?? this.session.live, name: editor.fileName, time: Date.now(), chart, dirty: editor.dirty, cursor: Math.round(editor.cursor) }
             await library.saveSession(this.session)
             if (editor.dirty && Date.now() - this.lastAuto > settings.autosaveMinutes * 60_000) {
                 this.lastAuto = Date.now()
@@ -1048,6 +1075,10 @@ export class App {
     /** Keeps the chart that is about to be replaced. */
     private async shelve() {
         this.pause()
+        if (this.live) {
+            void this.leaveLive()
+            toast(t('web_live_left'))
+        }
         if (this.editor.score.objs.size > 2 || this.session.musicId) await library.addRecent({ ...this.saved(await this.editor.save()), dirty: this.editor.dirty }).catch(() => undefined)
     }
     async newChart() {
@@ -1125,8 +1156,15 @@ export class App {
         }
         // Awaited first: autosaving puts a new object in `this.session`, and the old one must not get the song
         const id = await library.addMusic(f, name).catch(() => void toast(t('web_storage_full'), true))
+        // With the shared song missing here, this is only one's own copy of it
+        const mine = !!this.songMissing
         this.session.musicId = id ?? undefined
         this.session.musicName = name
+        if (mine) this.ownSong = true
+        else if (id) {
+            this.ownSong = false
+            this.live?.doc.setSong({ id, name })
+        }
         this.session.originalId = original?.id
         this.session.originalName = original?.name
         this.session.originalShift = undefined
@@ -1152,14 +1190,13 @@ export class App {
     }
     /** Links such as `?level=131` open that level. */
     private async openLink() {
-        const level = new URLSearchParams(location.search).get('level')
+        const link = new URLSearchParams(location.search)
+        const room = link.get('live')
+        if (room) return this.openLive(room)
+        const level = link.get('level')
         if (!level) return
         // Once dealt with it goes from the address, so that a reload brings back the chart as it was left
-        const forget = () => {
-            const url = new URL(location.href)
-            url.searchParams.delete('level')
-            history.replaceState(null, '', url)
-        }
+        const forget = () => setAddress('level')
         // On a no it waits in that panel
         levelLink.text = level
         if (this.editor.dirty && !(await ask(t('web_link_unsaved'), t('web_sonolus_load'), t('web_link_later')))) return forget()
@@ -1167,6 +1204,173 @@ export class App {
         this.openPanel('sonolus')
         this.onPanelClose(forget)
     }
+    // ---- editing together ---------------------------------------------------
+
+    private async openLive(room: string) {
+        const again = this.session.live?.room === room
+        if (!again && this.editor.dirty && !(await ask(t('web_live_unsaved'), t('web_live_join'), t('web_link_later')))) return setAddress('live')
+        await this.joinLive(room)
+    }
+    /** Shares the open chart. */
+    async startLive() {
+        if (this.live || this.liveState === 'joining') return
+        this.setLive('joining')
+        try {
+            const { musicId, musicName } = this.session
+            const song = musicId ? { id: musicId, name: musicName ?? '' } : undefined
+            const { score } = this.editor
+            const live = await LiveSession.start(score, song, this.base(), this.liveHooks())
+            // Edits from while the server was answering
+            if (score !== this.editor.score) live.doc.local(score, this.editor.score)
+            this.goLive(live)
+        } catch (e) {
+            this.setLive(e instanceof LiveError ? e.why : 'other')
+        }
+    }
+    async joinLive(room: string, unsent = this.session.live?.room === room ? this.session.live.unsent : []) {
+        const again = this.session.live?.room === room
+        this.setLive('joining')
+        if (!again) this.openPanel('live')
+        try {
+            const { session: live, name, score } = await LiveSession.join(room, unsent, this.liveHooks())
+            if (!again) {
+                await this.shelve()
+                await this.setSong(undefined)
+                if (returnLook()) this.dropBackground()
+                this.session = { name: '', time: 0, chart: new Blob(), dirty: true, cursor: 0 }
+            }
+            const { cursor } = this.editor
+            this.editor.load(score, name.replace(/\.gz$/i, '') + '.gz')
+            this.editor.dirty = true
+            if (again) this.editor.setCursor(cursor)
+            else this.view.scrollTo(0)
+            this.goLive(live)
+            if (!again) this.closePanel()
+            toast(t('web_live_joined'))
+        } catch (e) {
+            const why = e instanceof LiveError ? e.why : 'other'
+            if (!(e instanceof LiveError)) console.error(e)
+            this.setLive(why)
+            if (this.sheet?.id !== 'live') this.openPanel('live')
+            if (why === 'gone') {
+                this.session.live = undefined
+                setAddress('live')
+            }
+        }
+    }
+    private goLive(live: LiveSession) {
+        this.live = live
+        this.editor.live = live.doc
+        this.songAsked.clear()
+        setAddress('live', live.room)
+        this.setLive('on')
+        live.run()
+        this.touchSession()
+    }
+    /** The chart stays here as one's own copy. */
+    async leaveLive() {
+        const { live } = this
+        if (!live) return
+        this.live = this.editor.live = undefined
+        this.session.live = undefined
+        setAddress('live')
+        this.setLive('off')
+        this.touchSession()
+        await live.leave()
+    }
+    get liveLink() {
+        return this.live && new URL('?live=' + this.live.room, location.origin + location.pathname).href
+    }
+    private liveHooks(): LiveHooks {
+        return {
+            here: () => ({
+                name: settings.liveName.trim().slice(0, 40), tick: Math.round(this.editor.cursor), sel: [...this.editor.sel].slice(0, 300),
+                layer: this.editor.score.layers[this.editor.layer]?.key ?? '', song: this.session.musicId,
+            }),
+            busy: () => this.input.busy,
+            adopt: (score) => this.editor.adopt(score),
+            changed: () => this.showLive(),
+            song: (song) => void this.wantSong(song),
+            songFile: async (id) => (id === this.session.musicId ? library.music(id) : undefined),
+            gotSong: (song, file) => void this.keepSong(song, file),
+            ended: (why) => {
+                const { live } = this
+                if (!live) return
+                this.live = this.editor.live = undefined
+                // The server let go of the place in the meantime. The chart is still there, and so are one's edits
+                if (why === 'left') return void this.joinLive(live.room, live.doc.waiting)
+                this.session.live = undefined
+                setAddress('live')
+                this.setLive(why)
+                toast(t(liveTexts[why] ?? 'web_live_failed'), true)
+            },
+        }
+    }
+    get songMissing() {
+        const song = this.live?.doc.song
+        return song && song.id !== this.session.musicId && !this.ownSong ? song : undefined
+    }
+    /** A file that was opened here because the shared song could not be sent. */
+    private ownSong = false
+    private async wantSong(song: Song) {
+        this.ownSong = false
+        this.songAsked.clear()
+        if (song.id === this.session.musicId) return
+        const file = await library.music(song.id)
+        if (file) return this.keepSong(song, file)
+        this.askForSong()
+        this.showLive()
+    }
+    private askForSong() {
+        const { live, songMissing } = this
+        if (!live || !songMissing || this.songOpening || live.post.progress !== undefined) return
+        const tries = (me: string) => this.songAsked.get(me) ?? 0
+        const from = live.people.filter((p) => p.here.song === songMissing.id && tries(p.me) < 3).sort((a, b) => tries(a.me) - tries(b.me))[0]
+        if (!from) return
+        this.songAsked.set(from.me, tries(from.me) + 1)
+        void live.fetchSong(songMissing, from.me).then((ok) => ok || this.showLive())
+    }
+    retrySong() {
+        this.songAsked.clear()
+        this.askForSong()
+    }
+    private async keepSong(song: Song, file: Blob) {
+        if (this.live?.doc.song?.id !== song.id) return
+        this.songOpening = true
+        try {
+            await this.setSong(file)
+        } catch {
+            this.ownSong = true
+            return toast(t('error_load_music_file'), true)
+        } finally {
+            this.songOpening = false
+        }
+        Object.assign(this.session, { musicId: song.id, musicName: song.name, originalId: undefined, originalName: undefined, originalShift: undefined, cut: undefined })
+        await library.addMusic(file, song.name).catch(() => void toast(t('web_storage_full'), true))
+        this.editor.emit('file')
+        this.showLive()
+    }
+    private setLive(s: LiveState) {
+        this.liveState = s
+        this.showLive()
+    }
+    private showLive() {
+        const { live } = this
+        this.liveBtn.hidden = !live
+        this.view.others = (live?.people ?? []).map((p) => ({ name: this.nameOf(p.slot, p.here.name), color: COLORS[p.slot], tick: p.here.tick, sel: new Set(p.here.sel) }))
+        this.view.invalidate()
+        if (live) {
+            this.liveBtn.classList.toggle('off', live.offline)
+            this.liveBtn.replaceChildren(...[{ slot: live.slot }, ...live.people].map((p) => h('i', { style: `background:${COLORS[p.slot]}` })))
+            this.liveBtn.setAttribute('aria-label', `${t('web_live')}: ${live.people.length + 1}`)
+            this.askForSong()
+        }
+        if (this.sheet?.id === 'live') this.renderPanel()
+    }
+    nameOf(slot: number, name: string) {
+        return name || `${t('web_live_person')} ${slot + 1}`
+    }
+
     async restoreSong() {
         const { originalId, originalName, originalShift } = this.session
         const f = originalId && (await library.music(originalId))

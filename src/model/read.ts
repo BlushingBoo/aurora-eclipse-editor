@@ -62,7 +62,7 @@ export const readLevel = (level: LevelData): Score => {
             let unique = raw
             for (let i = 1; layers.some((l) => l.name === unique); i++) unique = `${raw} (${i})`
             const speed = num(e, 'noteSpeed', -1)
-            layers.push({ name: unique, speed: speed === -1 ? '' : String(+speed.toFixed(1)), hidden: false })
+            layers.push({ key: 'l' + layers.length, name: unique, speed: speed === -1 ? '' : String(+speed.toFixed(1)), hidden: false })
             if (!layerByGroup.has(name)) layerByGroup.set(name, layers.length - 1)
             for (const h of ['head', 'headNoteHider', 'headConnectorHider'])
                 if (ref(e, h)) heads.push([layers.length - 1, ref(e, h)])
@@ -71,7 +71,7 @@ export const readLevel = (level: LevelData): Score => {
             if (parent) parentOf.set(name, parent)
         }
     }
-    if (!layers.length) layers.push({ name: 'default', speed: '', hidden: false })
+    if (!layers.length) layers.push({ key: 'l0', name: 'default', speed: '', hidden: false })
     for (const [layer, head] of heads)
         for (let c: string | undefined = head; c && !chainLayer.has(c); c = nextOf.get(c)) chainLayer.set(c, layer)
 
