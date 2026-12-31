@@ -432,7 +432,7 @@ export class App {
         })
         this.speed = dialButton({
             name: t('web_speed'), icon: 'speed', get: () => this.rate, set: (v) => this.setRate(v), show: times,
-            toPart: speedToPart, toValue: partToSpeed, step: (v, way) => nearSpeed(v + way * 0.05),
+            toPart: speedToPart, toValue: partToSpeed, step: (v, way) => nearSpeed(v + way * 0.05), normal: 1,
         })
         const division = h('select', { title: t('custom_division') }, ...[...new Set([...DIVISIONS, settings.division])].sort((a, b) => a - b).map((d) => h('option', { value: String(d), selected: d === settings.division }, '1/' + d)), h('option', { value: '0' }, t('custom').trim() + '…'))
         division.onchange = () => {

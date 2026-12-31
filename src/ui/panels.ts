@@ -1,5 +1,6 @@
 import { readNumber } from './parse'
 import { liveName, livePanel } from './livePanel'
+import { marked } from './dialButton'
 import { partToSpeed, speedToPart, times } from './speed'
 import { colorField } from './color'
 import { Clip, clipRange } from '../editor/clip'
@@ -84,14 +85,14 @@ export const select = <T extends string | number>(options: readonly (readonly [T
     s.onchange = () => set(options[s.selectedIndex][0])
     return s
 }
-export const slider = (value: number, min: number, max: number, step: number, set: (v: number) => void, show = (v: number) => String(+v.toFixed(2))) => {
+export const slider = (value: number, min: number, max: number, step: number, set: (v: number) => void, show = (v: number) => String(+v.toFixed(2)), mark?: number) => {
     const out = h('output', {}, show(value))
     const i = h('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(value) })
     i.oninput = () => {
         out.textContent = show(+i.value)
         set(+i.value)
     }
-    return h('div', { className: 'ranged' }, i, out)
+    return h('div', { className: 'ranged' }, mark === undefined ? i : marked(i, (mark - min) / (max - min)), out)
 }
 const percent = (v: number) => Math.round(v * 100) + '%'
 const heading = (s: string) => h('h3', {}, s)
@@ -459,7 +460,7 @@ export const PANELS: Record<PanelId, Panel> = {
         body: (app) => {
             const vol = (k: 'volMaster' | 'volMusic' | 'volSe' | 'volMetronome') => slider(settings[k], 0, 1, 0.01, (v) => (setting(k)(v), app.audio.applyVolumes()), percent)
             return [
-                field(t('web_speed'), slider(speedToPart(app.rate), 0, 1, 0.001, (p) => partToSpeed(p) !== app.rate && app.setRate(partToSpeed(p)), (p) => times(partToSpeed(p)))),
+                field(t('web_speed'), slider(speedToPart(app.rate), 0, 1, 0.001, (p) => partToSpeed(p) !== app.rate && app.setRate(partToSpeed(p)), (p) => times(partToSpeed(p)), speedToPart(1))),
                 check(t('metronome'), settings.metronome, (v) => (setting('metronome')(v), app.audio.applyVolumes(), app.refreshBar())),
                 check(t('web_follow'), settings.followCursor, setting('followCursor')),
                 check(t('return_to_last_tick'), settings.returnOnPause, setting('returnOnPause')),
