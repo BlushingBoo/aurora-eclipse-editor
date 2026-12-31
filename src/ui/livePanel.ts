@@ -3,31 +3,31 @@ import { COLORS, liveTexts } from '../live/session'
 import { settings } from '../store/settings'
 import type { App } from './app'
 import { button, h, toast } from './dom'
-import { check, field, slider, text } from './panels'
+import { check, field, heading, percent, slider, text } from './panels'
 
-/** The name that others see. It is in the settings too. */
-export const liveName = (app: App) => field(t('web_live_name'), text(settings.liveName, (v) => app.setLiveName(v), t('web_live_person')))
-
-/** How soon one sees what the others do. It is in the settings too. */
-export const liveEvery = () => {
-    const row = slider(settings.liveEvery / 1000, 0.2, 2, 0.1, (v) => (settings.liveEvery = Math.round(v * 1000)), (v) => v.toFixed(1) + ' s')
-    // The panel does not change while something in it has the focus
+/** The panel does not change while something in it has the focus, so a slider lets go of that along with the finger. */
+const letsGo = (row: HTMLElement) => {
     row.querySelector('input')!.addEventListener('pointerup', (e) => (e.target as HTMLElement).blur())
-    return field(t('web_live_every'), row)
+    return row
 }
+/** Everything that has to do with others. It is only here, and always. */
+const liveSettings = (app: App): Node[] => [
+    heading(t('settings')),
+    field(t('web_live_name'), text(settings.liveName, (v) => app.setLiveName(v), t('web_live_person'))),
+    field(t('web_live_every'), letsGo(slider(settings.liveEvery / 1000, 0.2, 2, 0.1, (v) => (settings.liveEvery = Math.round(v * 1000)), (v) => v.toFixed(1) + ' s'))),
+    h('p', { className: 'hint' }, t('web_live_every_hint')),
+    check(t('web_chat_popups'), settings.chatPopups, (v) => (settings.chatPopups = v)),
+    field(t('web_chat_opacity'), letsGo(slider(settings.chatOpacity, 0, 1, 0.05, (v) => app.setChatOpacity(v), percent))),
+]
 
-/** It is in the settings too. */
-export const chatPopups = () => check(t('web_chat_popups'), settings.chatPopups, (v) => (settings.chatPopups = v))
-
-/** "Edit together": invites others to the open chart and shows who is there. */
+/** "Edit together": invites others to the open chart, shows who is there and holds all settings for that. */
 export const livePanel = (app: App): Node[] => {
     const { live, liveState } = app
-    const name = liveName(app)
     if (!live) {
         const wrong = liveTexts[liveState]
         const start = button(t(liveState === 'joining' ? 'web_live_joining' : 'web_live_start'), () => void app.startLive(), 'primary')
         start.disabled = liveState === 'joining'
-        return [h('p', { className: 'hint' }, t('web_live_hint')), name, start, ...(wrong ? [h('p', { className: 'hint warn' }, t(wrong))] : []), h('p', { className: 'hint' }, t('web_live_song_hint'))]
+        return [h('p', { className: 'hint' }, t('web_live_hint')), start, ...(wrong ? [h('p', { className: 'hint warn' }, t(wrong))] : []), h('p', { className: 'hint' }, t('web_live_song_hint')), ...liveSettings(app)]
     }
     const link = app.liveLink!
     const address = h('p', { className: 'hint', style: 'user-select:all;overflow-wrap:anywhere', hidden: true }, link)
@@ -47,7 +47,7 @@ export const livePanel = (app: App): Node[] => {
         ...(progress !== undefined ? [h('p', { className: 'hint' }, `${t('web_live_song_loading')} ${Math.round(progress * 100)}%`), h('progress', { max: 1, value: progress })] : []),
         ...(song && progress === undefined ? [h('p', { className: 'hint warn' }, `${t('web_live_song_missing')} ${song.name}`),
             h('div', { className: 'row' }, button(t('web_live_song_again'), () => app.retrySong()), button(t('web_open_music'), () => void app.openMusic()))] : []),
-        name, liveEvery(), h('p', { className: 'hint' }, t('web_live_every_hint')), chatPopups(),
         button(t('web_live_leave'), () => void app.leaveLive()), h('p', { className: 'hint' }, t('web_live_leave_hint')),
+        ...liveSettings(app),
     ]
 }

@@ -1332,6 +1332,10 @@ export class App {
         this.touchSession()
         await live.leave()
     }
+    setChatOpacity(v: number) {
+        settings.chatOpacity = v
+        this.chat.look()
+    }
     say(text: string) {
         const { live } = this
         live?.doc.say({ name: settings.liveName.trim().slice(0, 40), slot: live.slot, text, at: Date.now() })

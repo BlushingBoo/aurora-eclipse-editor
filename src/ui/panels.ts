@@ -1,5 +1,5 @@
 import { readNumber } from './parse'
-import { chatPopups, liveEvery, liveName, livePanel } from './livePanel'
+import { livePanel } from './livePanel'
 import { marked } from './dialButton'
 import { delaySlider, openSoundDelay } from './soundDelay'
 import { partToSpeed, speedToPart, times } from './speed'
@@ -95,8 +95,8 @@ export const slider = (value: number, min: number, max: number, step: number, se
     }
     return h('div', { className: 'ranged' }, mark === undefined ? i : marked(i, (mark - min) / (max - min)), out)
 }
-const percent = (v: number) => Math.round(v * 100) + '%'
-const heading = (s: string) => h('h3', {}, s)
+export const percent = (v: number) => Math.round(v * 100) + '%'
+export const heading = (s: string) => h('h3', {}, s)
 const hint = (s: string) => h('p', { className: 'hint' }, s)
 const setting = <K extends keyof Settings>(k: K) => (v: Settings[K]) => void ((settings as Settings)[k] = v)
 
@@ -516,9 +516,6 @@ export const PANELS: Record<PanelId, Panel> = {
                     settings.language = l
                     void loadLanguage().then(() => app.rebuild('settings'))
                 })),
-                liveName(app),
-                liveEvery(),
-                chatPopups(),
                 field(t('web_layout'), select([['auto', t('auto')], ['rails', t('web_layout_rails')], ['bottom', t('web_layout_bottom')]] as const, settings.layout, (v) => (setting('layout')(v), app.layout()))),
                 field(t('web_mods_last'), select([['held', t('web_mods_held')], ['next', t('web_mods_next')], ['always', t('web_mods_always')]] as const, settings.modLasts, (v) => (setting('modLasts')(v), app.editor.clearMods()))),
                 field(t('web_mods_apply'), select([['both', t('web_mods_both')], ['swipe', t('web_mods_swipe')], ['tap', t('web_mods_tap')], ['none', t('web_mods_none')]] as const, settings.modApplies, setting('modApplies'))),

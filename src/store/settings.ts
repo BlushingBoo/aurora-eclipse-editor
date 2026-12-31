@@ -82,6 +82,8 @@ const defaults = {
     liveEvery: 1000,
     /** Whether new messages show over the timeline while the chat is closed. */
     chatPopups: true,
+    /** How solid the background of chat messages is. */
+    chatOpacity: 0.6,
     /** How much of a full note a tick in the middle of a hold counts for the difficulty. */
     midWeight: 0.5,
     pvSpeed: 10,

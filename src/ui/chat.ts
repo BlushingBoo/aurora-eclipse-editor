@@ -44,6 +44,7 @@ export class Chat {
         this.send.onpointerdown = (e) => e.preventDefault()
         this.el = h('div', { className: 'chat', hidden: true }, this.list, h('div', { className: 'write' }, this.toggle, this.field, this.send))
         allowSecondFinger(this.el)
+        this.look()
         this.list.onscroll = () => (this.atEnd = this.list.scrollTop + this.list.clientHeight >= this.list.scrollHeight - 30)
         // The keyboard of a phone leaves less room, and the latest message still has to be seen
         new ResizeObserver(() => this.toEnd()).observe(this.list)
@@ -56,6 +57,9 @@ export class Chat {
         this.fresh.clear()
         this.unread = seen ? lines.filter((l) => !l.mine && !seen.has(l.id)).length : 0
         this.update()
+    }
+    look() {
+        this.el.style.setProperty('--solid', settings.chatOpacity * 100 + '%')
     }
     update() {
         const lines = this.app.live?.doc.lines ?? []

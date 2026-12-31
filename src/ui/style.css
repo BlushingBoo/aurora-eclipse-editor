@@ -70,11 +70,12 @@ progress { width: 100%; accent-color: var(--blue); }
 .chat .icon-btn.on { background: var(--blue); }
 .chat input { flex: 1; background: #11132af2; min-height: calc(38px * var(--u)); }
 .chat .badge { position: absolute; right: -4px; top: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--bad); color: #2b0505; font: 700 11px/17px var(--font); text-align: center; }
-.chat .lines { display: grid; gap: 4px; align-content: start; justify-items: start; min-height: 0; font-size: 13px; }
-.chat .lines p { margin: 0; max-width: 100%; padding: 3px 8px; border-radius: 8px; background: #11132ad9; overflow-wrap: anywhere; }
-.chat .lines time { color: var(--dim); font-size: 10px; margin-left: 6px; }
+/* The shadow keeps the text readable on notes, however little of the background is left */
+.chat .lines { --back: color-mix(in srgb, var(--night) var(--solid), transparent); text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; display: grid; gap: 4px; align-content: start; justify-items: start; min-height: 0; font-size: 13px; }
+.chat .lines p { margin: 0; max-width: 100%; padding: 3px 8px; border-radius: 8px; background: var(--back); overflow-wrap: anywhere; }
+.chat .lines time { white-space: nowrap; color: #c6cbe8; font-size: 10px; margin-left: 6px; }
 .chat .lines .waiting { opacity: 0.6; }
-.chat.open .lines { flex: 0 1 auto; max-height: 240px; padding: 6px; border-radius: 10px; background: #11132ae6; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; -webkit-user-select: text; user-select: text; }
+.chat.open .lines { flex: 0 1 auto; max-height: 240px; padding: 6px; border-radius: 10px; background: var(--back); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; -webkit-user-select: text; user-select: text; }
 .chat.open .lines p { background: none; padding: 0 2px; }
 .paste-bar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; background: var(--panel); border-radius: 12px; padding: 6px; box-shadow: 0 4px 18px #0008; white-space: nowrap; font-size: 13px; }
 .paste-bar .hint { padding: 0 6px; color: var(--dim); }
