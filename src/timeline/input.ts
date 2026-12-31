@@ -32,6 +32,8 @@ export interface Hooks {
     contextMenu(x: number, y: number): void
     /** The playhead was moved by hand. */
     seek(tick: number): void
+    /** A finger or the mouse is at this tick, where the song should be heard. */
+    hear(tick: number): void
     /** Something was tapped while a modifier was held. */
     modUsed(): void
     message(key: string): void
@@ -42,6 +44,8 @@ const PICKS: [Mod, PickMode][] = [
 ]
 const SLOP = 8
 const DOUBLE_TAP = 320
+/** A second finger often lands a little later, and scrolling should stay silent. */
+const HEAR_AFTER = 110
 
 /**
  * One finger (or the left button) edits, or scrolls when it is on a gutter. Two
@@ -128,6 +132,8 @@ export class TimelineInput {
             return this.seekTo(p)
         }
         this.touch = e.pointerType === 'touch'
+        this.heard = undefined
+        this.pressed = performance.now()
         this.velocity = 0
         cancelAnimationFrame(this.frame)
         this.fingers.set(e.pointerId, p)
@@ -212,7 +218,8 @@ export class TimelineInput {
         if (editor.pasting) {
             const s = this.spot(p)
             this.drag = { kind: 'paste', from: s }
-            return this.previewPaste(p)
+            this.previewPaste(p)
+            return this.hear(this.pasteTick)
         }
         const hit = view.hit(p.x, p.y, this.touch)
         this.drag = { kind: 'pending', hit }
@@ -225,10 +232,32 @@ export class TimelineInput {
         if (editor.tool === 'hold') this.drag = { kind: 'hold', from: this.spot(p), mods: editor.editMods }
         else this.drag = { kind: 'place' }
         this.previewPlace(p)
+        this.hear(this.spot(p).tick)
     }
 
     private seekTo(p: Finger) {
-        this.hooks.seek(this.spot(p).tick)
+        const { tick } = this.spot(p)
+        this.hooks.seek(tick)
+        this.hear(tick)
+    }
+
+    private heard?: number
+    private pressed = 0
+    private hearTimer?: ReturnType<typeof setTimeout>
+    /** Once for every tick that a press comes to. */
+    private hear(tick: number) {
+        if (tick === this.heard) return
+        this.heard = tick
+        clearTimeout(this.hearTimer)
+        const wait = this.touch && this.fingers.size ? this.pressed + HEAR_AFTER - performance.now() : 0
+        this.hearTimer = wait > 0 ? setTimeout(() => this.hearNow(), wait) : undefined
+        if (wait <= 0) this.hooks.hear(tick)
+    }
+    private hearNow() {
+        if (this.hearTimer === undefined) return
+        clearTimeout(this.hearTimer)
+        this.hearTimer = undefined
+        this.hooks.hear(this.heard!)
     }
 
     private move(e: Press) {
@@ -270,6 +299,7 @@ export class TimelineInput {
                         from: { tick: view.tickAt(this.start.y), lane: view.laneAt(this.start.x) },
                     }
                     view.moving = true
+                    this.heard = hit.tick
                 } else {
                     const t = view.tickAt(this.start.y)
                     this.drag = { kind: 'box', mode: mode ?? 'replace', mods: mode ? [] : editor.editMods, box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
@@ -279,6 +309,7 @@ export class TimelineInput {
             case 'move': {
                 const next = editor.moved(drag.base, editor.sel, drag.anchor, view.tickAt(p.y) - drag.from.tick, view.laneAt(p.x) - drag.from.lane)
                 if (next !== editor.score) editor.show(next)
+                this.hear(editor.score.objs.get(drag.anchor)!.tick)
                 // The row and column of a single object, as when placing one. With several there is no one place to show
                 const o = editor.sel.size === 1 && editor.score.objs.get(drag.anchor)
                 view.ghost = o ? { objs: [], holds: [], tick: o.tick, lane: o.lane } : undefined
@@ -294,9 +325,11 @@ export class TimelineInput {
             case 'place':
             case 'hold':
                 this.previewPlace(p)
+                this.hear(this.spot(p).tick)
                 break
             case 'paste':
                 this.previewPaste(p)
+                this.hear(this.pasteTick)
                 break
             case 'scroll':
                 if (!drag.moved && !far) return
@@ -305,7 +338,7 @@ export class TimelineInput {
                 drag.y = p.y
                 break
             case 'cursor':
-                this.hooks.seek(editor.timing.snap(Math.max(0, view.tickAt(p.y)), settings.division))
+                this.seekTo(p)
                 break
         }
         view.invalidate()
@@ -343,6 +376,7 @@ export class TimelineInput {
         this.drag = undefined
         view.moving = view.scrolling = false
         this.finish(drag, e)
+        this.hearNow()
         this.view.box = this.view.preview = undefined
         if (!this.editor.pasting) this.view.ghost = undefined
         this.view.invalidate()
@@ -436,10 +470,13 @@ export class TimelineInput {
         }
         this.lastTap = { time: now, id: hit.id }
         editor.select([hit.id])
+        this.hear(hit.tick)
     }
 
     /** Drops the current gesture and undoes what it was showing. */
     cancel() {
+        clearTimeout(this.hearTimer)
+        this.hearTimer = undefined
         if (this.drag?.kind === 'move') this.editor.show(this.drag.base)
         if (this.mapped) {
             this.racing = undefined

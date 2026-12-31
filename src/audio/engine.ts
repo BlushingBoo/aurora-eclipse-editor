@@ -150,6 +150,7 @@ export class AudioEngine {
         const ticket = ++this.ticket
         if (!this.playing) this.from = from
         this.starting = true
+        this.hush()
         await this.unlock()
         if (ticket !== this.ticket) return
         this.stop()
@@ -240,6 +241,40 @@ export class AudioEngine {
         this.trial = s
     }
     private trial?: AudioBufferSourceNode
+    private snippet?: { source: AudioBufferSourceNode; gain: GainNode }
+    private hearing = 0
+    /** Lets a moment of the song be heard, fading out, as gorenganhunter's editor does wherever its cursor goes. */
+    async hear(time: number, seconds: number) {
+        const ticket = ++this.hearing
+        // Resuming can take until the finger lifts. Only the latest spot is worth hearing by then
+        if (this.ctx.state !== 'running') await this.unlock().then(() => this.ctx.resume())
+        if (ticket !== this.hearing || this.playing || this.starting) return
+        this.hush()
+        const into = time - this.offset
+        if (!this.music || seconds <= 0 || into < 0 || into >= this.music.duration) return
+        const source = this.ctx.createBufferSource()
+        const gain = this.ctx.createGain()
+        source.buffer = this.music
+        source.connect(gain).connect(this.musicGain)
+        const t = this.ctx.currentTime
+        gain.gain.setValueAtTime(0, t)
+        gain.gain.linearRampToValueAtTime(1, t + 0.004)
+        gain.gain.linearRampToValueAtTime(0, t + seconds)
+        source.start(t, into, seconds)
+        source.onended = () => gain.disconnect()
+        this.snippet = { source, gain }
+    }
+    /** Ends it early, quickly but without a click. */
+    hush() {
+        this.hearing++
+        if (!this.snippet) return
+        const { source, gain } = this.snippet
+        this.snippet = undefined
+        const t = this.ctx.currentTime
+        gain.gain.cancelScheduledValues(t)
+        gain.gain.setTargetAtTime(0, t, 0.004)
+        source.stop(t + 0.03)
+    }
     private schedule() {
         const until = this.from + (this.ctx.currentTime + LOOKAHEAD - this.startedAt) * this.rate
         while (this.nextEvent < this.events.length && this.events[this.nextEvent].time < until) this.fire(this.events[this.nextEvent++])
@@ -252,6 +287,7 @@ export class AudioEngine {
 
     async setMusic(file?: Blob) {
         this.stop()
+        this.hush()
         this.music = file ? await this.ctx.decodeAudioData(await file.arrayBuffer()) : undefined
     }
     /** Loudness envelope for drawing. */

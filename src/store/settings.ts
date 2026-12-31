@@ -65,6 +65,9 @@ const defaults = {
     volMusic: 1,
     volSe: 1,
     volMetronome: 0.8,
+    /** Whether tapping the timeline lets the song be heard there, and for how many milliseconds. */
+    hearSong: true,
+    hearMs: 500,
     mp3Kbps: 192,
     autosaveMinutes: 2,
     /** What others see when editing together. */

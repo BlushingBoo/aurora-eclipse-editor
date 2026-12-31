@@ -101,7 +101,7 @@ const setting = <K extends keyof Settings>(k: K) => (v: Settings[K]) => void ((s
 const jump = (app: App, tick: number, name: string, sub: string, img?: string, onclick?: () => void) =>
     h(
         'button',
-        { type: 'button', className: 'item', onclick: () => (app.seek(tick), app.view.reveal(tick), onclick?.()) },
+        { type: 'button', className: 'item', onclick: () => (app.seek(tick), app.hear(tick), app.view.reveal(tick), onclick?.()) },
         img ? picture(RES + img) : false,
         h('span', { className: 'main', style: 'line-height:36px' }, name),
         h('small', {}, sub),
@@ -463,6 +463,8 @@ export const PANELS: Record<PanelId, Panel> = {
                 check(t('metronome'), settings.metronome, (v) => (setting('metronome')(v), app.audio.applyVolumes(), app.refreshBar())),
                 check(t('web_follow'), settings.followCursor, setting('followCursor')),
                 check(t('return_to_last_tick'), settings.returnOnPause, setting('returnOnPause')),
+                check(t('web_hear'), settings.hearSong, setting('hearSong')),
+                field(t('web_hear_length'), slider(settings.hearMs, 100, 1000, 50, setting('hearMs'), (v) => (v / 1000).toFixed(2) + ' s')),
                 field(t('volume_master'), vol('volMaster')),
                 field(t('volume_bgm'), vol('volMusic')),
                 field(t('volume_se'), vol('volSe')),
@@ -521,6 +523,7 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('web_lane_extension'), number(settings.laneExtension, (v) => setting('laneExtension')(Math.round(v)), { min: 2, max: 12, step: 1 })),
                 field(t('web_gutter'), select([['left', t('left')], ['right', t('right')], ['both', t('web_both')]] as const, settings.gutters, (v) => (setting('gutters')(v), app.layout()))),
                 check(t('draw_waveform'), settings.waveform, setting('waveform')),
+                check(t('web_hear'), settings.hearSong, setting('hearSong')),
                 check(t('web_simlines'), settings.simlines, setting('simlines')),
                 check(t('show_step_outlines'), settings.stepOutlines, setting('stepOutlines')),
                 check(t('draw_hitboxes'), settings.hitboxes, setting('hitboxes')),

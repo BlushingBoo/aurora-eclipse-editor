@@ -147,6 +147,7 @@ export class App {
             editObject: (id) => this.editObject(id),
             contextMenu: (x, y) => this.contextMenu(x, y),
             seek: (tick) => this.seek(tick),
+            hear: (tick) => this.hear(tick),
             modUsed: () => this.modUsed(),
             message: (key) => toast(t(key)),
         })
@@ -963,6 +964,7 @@ export class App {
     private step(by: 1 | -1) {
         const { timing, cursor } = this.editor
         this.seek(timing.snap(cursor + by * 1.01, settings.division, by > 0 ? 'ceil' : 'floor'))
+        this.hear(this.editor.cursor)
         this.view.reveal(this.editor.cursor)
     }
     private jumpTo(ticks: number[], by: 1 | -1) {
@@ -970,6 +972,7 @@ export class App {
         const next = ticks.filter((x) => (by > 0 ? x > cursor : x < cursor)).sort((a, b) => (a - b) * by)[0]
         if (next === undefined) return
         this.seek(next)
+        this.hear(next)
         this.view.scrollTo(next)
     }
     private jumpComment(by: 1 | -1) {
@@ -990,6 +993,11 @@ export class App {
         const playing = this.audio.playing || this.audio.starting
         this.editor.setCursor(tick)
         if (playing) void this.audio.play(this.editor.timing.toSec(this.editor.cursor), this.rate)
+    }
+    /** Plays a moment of the song at a tick, to find where notes belong. */
+    hear(tick: number) {
+        if (this.audio.playing || this.audio.starting || !settings.hearSong) return
+        void this.audio.hear(this.editor.timing.toSec(tick), settings.hearMs / 1000)
     }
     private seekTime(sec: number) {
         this.seek(this.editor.timing.toTick(Math.min(this.seekLength, Math.max(0, sec))))
