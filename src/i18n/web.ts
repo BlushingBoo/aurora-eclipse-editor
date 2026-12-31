@@ -268,7 +268,7 @@ export const WEB: Record<string, Row> = {
     web_follow: ['Follow the song while playing', 'Seguir la canción al reproducir', '再生中は追従する', '재생 중 따라가기', 'Следовать за песней', 'Çalarken takip et', 'Theo bài hát khi phát'],
     web_hear: ['Hear the song when tapping the timeline', 'Oír la canción al tocar la línea de tiempo', 'タイムラインをタップしたとき曲を鳴らす', '타임라인을 탭하면 곡 들려주기', 'Проигрывать песню при касании таймлайна', 'Zaman çizelgesine dokununca şarkıyı duy', 'Nghe bài hát khi chạm dòng thời gian'],
     web_hear_length: ['How long it is heard', 'Cuánto se oye', '鳴らす長さ', '들려주는 길이', 'Длительность фрагмента', 'Duyulma süresi', 'Thời lượng nghe'],
-    web_delay_title: ['Sound delay (Bluetooth)', 'Retraso del sonido (Bluetooth)', '音の遅れ（Bluetooth）', '소리 지연 (블루투스)', 'Задержка звука (Bluetooth)', 'Ses gecikmesi (Bluetooth)', 'Độ trễ âm thanh (Bluetooth)'],
+    web_delay_title: ['Audio Delay Correction', 'Corrección del retraso de audio', '音声の遅延補正', '오디오 지연 보정', 'Коррекция задержки звука', 'Ses gecikmesi düzeltmesi', 'Hiệu chỉnh độ trễ âm thanh'],
     web_delay_on: ['Let the picture wait for the sound', 'La imagen espera al sonido', '映像を音に合わせて遅らせる', '화면을 소리에 맞춰 늦추기', 'Картинка ждёт звук', 'Görüntü sesi beklesin', 'Hình ảnh chờ âm thanh'],
     web_sound_delay: ['Delay', 'Retraso', '遅れ', '지연', 'Задержка', 'Gecikme', 'Độ trễ'],
     web_delay_find: ['Find it by tapping along', 'Hallarlo marcando el ritmo', 'タップして測る', '탭해서 찾기', 'Определить нажатиями', 'Ritme vurarak bul', 'Tìm bằng cách gõ theo nhịp'],
