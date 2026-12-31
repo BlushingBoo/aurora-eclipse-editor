@@ -269,6 +269,7 @@ export const WEB: Record<string, Row> = {
     web_hear: ['Hear the song when tapping the timeline', 'Oír la canción al tocar la línea de tiempo', 'タイムラインをタップしたとき曲を鳴らす', '타임라인을 탭하면 곡 들려주기', 'Проигрывать песню при касании таймлайна', 'Zaman çizelgesine dokununca şarkıyı duy', 'Nghe bài hát khi chạm dòng thời gian'],
     web_hear_length: ['How long it is heard', 'Cuánto se oye', '鳴らす長さ', '들려주는 길이', 'Длительность фрагмента', 'Duyulma süresi', 'Thời lượng nghe'],
     web_floating: ['Floating preview', 'Preview flotante', 'フローティングプレビュー', '플로팅 미리보기', 'Плавающее превью', 'Yüzen önizleme', 'Preview nổi'],
+    web_preview_settings: ['Preview settings', 'Ajustes de la vista previa', 'プレビュー設定', '미리보기 설정', 'Настройки предпросмотра', 'Önizleme ayarları', 'Cài đặt xem trước'],
     web_lock: ['Lock playback', 'Bloquear reproducción', '再生をロック', '재생 잠금', 'Блокировать перемотку', 'Oynatmayı kilitle', 'Khóa phát'],
     web_fullscreen: ['Full screen', 'Pantalla completa', '全画面', '전체 화면', 'Во весь экран', 'Tam ekran', 'Toàn màn hình'],
     web_particles: ['Particle size', 'Tamaño de partículas', 'パーティクルの大きさ', '파티클 크기', 'Размер частиц', 'Parçacık boyutu', 'Cỡ hạt'],

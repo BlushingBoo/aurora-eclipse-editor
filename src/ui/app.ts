@@ -141,6 +141,8 @@ export class App {
         document.addEventListener('fullscreenchange', () => {
             const now = document.fullscreenElement
             this.fullBtn.replaceChildren(icon(now ? 'unfull' : 'full'))
+            if (now === this.stageEl) this.closePanel()
+            else this.placeSheet()
             this.stageEl.querySelector('.tools .full')?.replaceChildren(icon(now === this.stageEl ? 'unfull' : 'full'))
         })
         this.input = new TimelineInput(this.view, this.editor, {
@@ -489,6 +491,7 @@ export class App {
                     settings.pvLock = !settings.pvLock
                     this.refreshBar()
                 }, 'lock'),
+                iconButton('cog', t('web_preview_settings'), () => this.togglePanel('preview')),
                 iconButton('full', t('web_fullscreen'), () => {
                     // On top of the editor's own full screen, and back to that
                     if (document.fullscreenElement === el) void document.exitFullscreen()
@@ -731,10 +734,15 @@ export class App {
         const el = h('section', { className: 'sheet', aria: { label: PANELS[id].title() } },
             h('header', {}, h('h2', {}, PANELS[id].title()), iconButton('close', t('web_close'), () => this.closePanel())), body)
         this.sheet = { id, el, body }
-        this.mid.append(el)
-        // On a phone the sheet may cover the picture, so it hangs over the whole page there
-        if (this.root.className === 'bottom') this.root.append(el)
+        this.placeSheet()
         this.renderPanel(true)
+    }
+    private placeSheet() {
+        if (!this.sheet) return
+        // Nothing outside of the preview is seen while that has the screen for itself.
+        // On a phone the sheet may cover the picture, so it hangs over the whole page there
+        const over = document.fullscreenElement === this.stageEl ? this.stageEl : this.root.className === 'bottom' ? this.root : this.mid
+        over.append(this.sheet.el)
     }
     /** The page for timing and cutting the song opens where it was last. */
     songTab: 'timing' | 'cut' = 'timing'
