@@ -47,7 +47,7 @@ While the song is not playing, tapping the timeline, placing or dragging notes a
 
 Bluetooth headphones play everything late, music and sounds alike, and browsers often do not know by how much. The playback settings can make the picture wait for the sound, and find the delay by tapping along to clicks.
 
-The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
+The keyboard follows MMW4A. Modifier keys act right away on the note under the mouse or on the selection, unless the settings say that modifiers change it by "Neither": then, as in MMW4A, a key has to be held while clicking a note, placing one or drawing a box. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
 
 ## Load from Sonolus
 

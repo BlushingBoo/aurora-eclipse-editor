@@ -123,6 +123,11 @@ export class TimelineInput {
         return this.touch || !this.view.hover ? undefined : this.view.hit(this.last.x, this.last.y, false)
     }
 
+    /** The object that the mouse button or a finger is held on, unless it is being dragged. */
+    pressedOn() {
+        return this.drag?.kind === 'pending' && this.drag.hit && isGrouped(this.drag.hit) ? this.drag.hit : undefined
+    }
+
     private down(e: Press) {
         const p = this.point(e)
         const { drag, view } = this

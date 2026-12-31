@@ -930,6 +930,16 @@ export class App {
                 this.heldKeys.set(e.code, mods)
                 for (const m of mods) editor.setMod(m, true)
             }
+            if (settings.modApplies === 'none') {
+                // As in MMW4A the key only gets ready for a click. Values alone change while the mouse button is held on them
+                const on = this.input.pressedOn()
+                if (!e.repeat) this.stepKey = on && steps.length ? e.code : undefined
+                if (!on || !steps.length || this.stepKey !== e.code) return
+                const all = editor.sel.has(on.id) ? [...editor.sel] : [on.id]
+                editor.apply(all, steps)
+                for (const m of steps) this.input.stepped.add(m + on.id)
+                return
+            }
             const ids = keyTargets(editor, this.input.hovered())
             if (ids.length && !this.input.busy) {
                 editor.apply(ids, e.repeat ? steps : mods)
@@ -969,6 +979,8 @@ export class App {
         e.preventDefault()
         action()
     }
+    /** The key that is changing the value under the held mouse button. */
+    private stepKey?: string
     private keyUp(e: KeyboardEvent) {
         const mods = this.heldKeys.get(e.code)
         if (!mods) return
