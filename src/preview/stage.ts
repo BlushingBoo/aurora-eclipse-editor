@@ -95,6 +95,8 @@ const approachPos = (t: number) => approach(t, 0.6444, 1.6294, 1.8924)
 const approachSize = (t: number) => approach(t, 0.601, 1.4536, 1.6396)
 const LANE_ANGLE = (123.5 / 8 / 180) * Math.PI
 const FAR = 0.8
+/** How often a held note sends out a star of each color, and how long one flies, in seconds. */
+const [SPRAY_EVERY, SPRAY_LIFE] = [0.065, 0.28]
 
 /** A chart compiled for fast drawing at any time. */
 export class Stage {
@@ -200,6 +202,7 @@ export class Stage {
 
         const portal = stageArt('spawn')
         if (portal) put(ctx, portal, cx, cy, sh * 0.068 * 1.42 * (portal.naturalWidth / 200))
+        this.drawSpray(ctx, now, sh, point, o.from ?? -Infinity)
 
         const visible: { n: PvNote; t: number }[] = []
         for (let i = upperBound(this.notes, now); i < this.notes.length; i++) {
@@ -336,26 +339,47 @@ export class Stage {
                 ctx.restore()
             }
         }
-        // Stars that keep flying off a held note
+        ctx.globalAlpha = 1
+    }
+
+    /** Where a hold crosses the judgment line at a time. */
+    private laneAt(chain: PvNote[], time: number) {
+        const k = chain.findIndex((n, i) => i && n.time > time && chain[i - 1].time <= time)
+        if (k < 1) return
+        const [a, b] = [chain[k - 1], chain[k]]
+        const [ta, tb] = [this.place(a, time, settings.pvSpeed), this.place(b, time, settings.pvSpeed)]
+        return Math.abs(tb - ta) > 1e-6 ? remap(ta, tb, a.lane, b.lane, 0) : a.lane
+    }
+
+    /**
+     * Stars that shoot from held notes towards the sphere, measured frame by frame in a recording of Sonolus:
+     * side by side in the direction of the lane, fast at first, until about 80% of the way to the sphere.
+     */
+    private drawSpray(ctx: CanvasRenderingContext2D, now: number, sh: number, point: (l: number, p: number) => [number, number], from: number) {
+        const unit = sh * 0.084 * settings.pvParticleSize
+        const stars = [tinted('particle_star'), tinted('particle_star', PARTICLE.hold[1])]
         for (const { chain, first, last } of this.holds) {
-            if (first > now || last <= now) continue
-            const k = chain.findIndex((n, i) => i && n.time > now && chain[i - 1].time <= now)
-            if (k < 1 || chain[0].time < from) continue
-            const [a, b] = [chain[k - 1], chain[k]]
-            const [ta, tb] = [this.place(a, now, settings.pvSpeed), this.place(b, now, settings.pvSpeed)]
-            const [x, y] = point(Math.abs(tb - ta) > 1e-6 ? remap(ta, tb, a.lane, b.lane, 0) : a.lane, 1)
-            const img = tinted('particle_star', PARTICLE.hold[0])
-            for (let j = 0; img && j < 5; j++) {
-                const born = Math.floor(now / 0.065) - j
-                const age = (now - born * 0.065) / 0.28
-                if (age > 1 || age < 0) continue
-                const r = hash(born * 31 + a.id)
-                const angle = -Math.PI / 2 + (r - 0.5) * 1.5
-                const d = (0.4 + 2.2 * age) * unit * settings.pvSpray
-                const half = 0.22 * unit * (0.6 + r * 0.6)
-                ctx.globalAlpha = 1 - age ** 2
-                ctx.drawImage(img, x + Math.cos(angle) * d - half, y + Math.sin(angle) * d - half, half * 2, half * 2)
-            }
+            if (first > now || last <= now - SPRAY_LIFE || chain[0].time < from) continue
+            for (let slot = Math.floor((now - SPRAY_LIFE) / SPRAY_EVERY); slot * SPRAY_EVERY <= now; slot++)
+                for (const [i, img] of stars.entries()) {
+                    const seed = chain[0].id * 1301 + slot * 97 + i * 31
+                    const born = (slot + hash(seed + 1)) * SPRAY_EVERY
+                    const age = (now - born) / SPRAY_LIFE
+                    if (!img || age < 0 || age >= 1 || born < first) continue
+                    // Each star keeps the way it was sent, wherever the hold goes meanwhile
+                    const lane = this.laneAt(chain, born)
+                    if (lane === undefined) continue
+                    const [x0, y0] = point(lane, 1)
+                    const [x1, y1] = point(lane, 0)
+                    const length = Math.hypot(x1 - x0, y1 - y0)
+                    const [dx, dy] = [(x1 - x0) / length, (y1 - y0) / length]
+                    const side = lerp(-1.65, 1.65, hash(seed + 1013)) * unit
+                    const start = lerp(-0.08, 0.025, hash(seed + 2719))
+                    const along = (start + 0.62 * settings.pvSpray * (1 - (1 - age) ** 3)) * sh
+                    const half = lerp(0.25, 0.1, age ** 3) * lerp(0.35, 1, hash(seed + 4999)) * unit
+                    ctx.globalAlpha = 1 - age ** 3
+                    ctx.drawImage(img, x0 + dx * along - dy * side - half, y0 + dy * along + dx * side - half, half * 2, half * 2)
+                }
         }
         ctx.globalAlpha = 1
     }
