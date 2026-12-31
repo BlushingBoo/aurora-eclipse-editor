@@ -5,10 +5,13 @@ import type { App } from './app'
 import { button, h, toast } from './dom'
 import { field, text } from './panels'
 
+/** The name that others see. It is in the settings too. */
+export const liveName = (app: App) => field(t('web_live_name'), text(settings.liveName, (v) => app.setLiveName(v), t('web_live_person')))
+
 /** "Edit together": invites others to the open chart and shows who is there. */
 export const livePanel = (app: App): Node[] => {
     const { live, liveState } = app
-    const name = field(t('web_live_name'), text(settings.liveName, (v) => (settings.liveName = v.trim().slice(0, 40)), t('web_live_person')))
+    const name = liveName(app)
     if (!live) {
         const wrong = liveTexts[liveState]
         const start = button(t(liveState === 'joining' ? 'web_live_joining' : 'web_live_start'), () => void app.startLive(), 'primary')

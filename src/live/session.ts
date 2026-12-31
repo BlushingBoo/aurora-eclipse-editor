@@ -144,6 +144,10 @@ export class LiveSession {
         this.wake(0)
     }
 
+    /** Lets the others know right away that something about oneself is different. */
+    tell() {
+        this.acted(0)
+    }
     private acted(soon: number) {
         this.lastAction = Date.now()
         this.wake(soon)

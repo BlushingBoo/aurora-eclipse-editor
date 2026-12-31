@@ -13,7 +13,7 @@ import { borrowLook, defaultLook, onSettings, returnLook, setPortrait, settings 
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
-import { IconName, ask, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
+import { IconName, ask, askText, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import type { Song } from '../live/change'
 import { COLORS, LiveError, LiveHooks, LiveSession, LiveState, liveTexts } from '../live/session'
@@ -1209,7 +1209,14 @@ export class App {
     private async openLive(room: string) {
         const again = this.session.live?.room === room
         if (!again && this.editor.dirty && !(await ask(t('web_live_unsaved'), t('web_live_join'), t('web_link_later')))) return setAddress('live')
+        if (!again && !settings.liveName) this.setLiveName(await askText(t('web_live_name_ask'), t('web_live_person'), t('web_live_join'), t('web_live_name_skip')))
         await this.joinLive(room)
+    }
+    /** It is kept for the next time as well. */
+    setLiveName(name: string) {
+        settings.liveName = name.trim().slice(0, 40)
+        this.live?.tell()
+        this.showLive()
     }
     /** Shares the open chart. */
     async startLive() {

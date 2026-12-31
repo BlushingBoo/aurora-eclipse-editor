@@ -87,6 +87,24 @@ export const ask = (text: string, yes: string, no: string) =>
         d.showModal()
     })
 
+/** Asks for a line of text. Gives nothing if it was left without an answer. */
+export const askText = (question: string, placeholder: string, yes: string, no: string) =>
+    new Promise<string>((resolve) => {
+        const close = (v: string) => {
+            d.close()
+            d.remove()
+            resolve(v)
+        }
+        const i = entry({ placeholder, aria: { label: question } })
+        i.addEventListener('keydown', (e) => {
+            if (!e.isComposing && e.key === 'Enter') close(i.value)
+        })
+        const d = h('dialog', { className: 'ask', oncancel: () => close('') }, h('p', {}, question), i, h('div', { className: 'row end' }, button(no, () => close('')), button(yes, () => close(i.value), 'primary')))
+        document.body.append(d)
+        d.showModal()
+        i.focus()
+    })
+
 /**
  * A one-line text field. It poses as a search field because Chrome on Android puts its
  * bar for passwords, cards and addresses above the keyboard for any other kind.
