@@ -483,7 +483,7 @@ export const PANELS: Record<PanelId, Panel> = {
             field(t('web_stage'), select(STAGESKINS.map((n) => [n, n] as const), settings.pvStage, setting('pvStage'))),
             check(t('web_floating'), settings.pvFloating, (v) => (setting('pvFloating')(v), app.layoutStage())),
             field(t('opacity'), slider(settings.pvOpacity, 0.15, 1, 0.05, (v) => (setting('pvOpacity')(v), app.layoutStage()), percent)),
-            check(t('web_lock'), settings.pvLock, setting('pvLock')),
+            check(t('web_lock'), settings.pvLock, (v) => (setting('pvLock')(v), app.refreshBar())),
             heading(t('background')),
             check(t('draw_background'), settings.pvBackground, setting('pvBackground')),
             field(t('background_image'), button(t('web_choose_file'), () => void pickFile('image/*').then((f) => f && app.setBackground('preview', f)))),

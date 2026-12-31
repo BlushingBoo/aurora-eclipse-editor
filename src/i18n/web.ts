@@ -271,6 +271,7 @@ export const WEB: Record<string, Row> = {
     web_floating: ['Floating preview', 'Preview flotante', 'フローティングプレビュー', '플로팅 미리보기', 'Плавающее превью', 'Yüzen önizleme', 'Preview nổi'],
     web_preview_settings: ['Preview settings', 'Ajustes de la vista previa', 'プレビュー設定', '미리보기 설정', 'Настройки предпросмотра', 'Önizleme ayarları', 'Cài đặt xem trước'],
     web_lock: ['Lock playback', 'Bloquear reproducción', '再生をロック', '재생 잠금', 'Блокировать перемотку', 'Oynatmayı kilitle', 'Khóa phát'],
+    web_unlock: ['Unlock playback', 'Desbloquear reproducción', '再生のロックを解除', '재생 잠금 해제', 'Разблокировать перемотку', 'Oynatma kilidini aç', 'Mở khóa phát'],
     web_fullscreen: ['Full screen', 'Pantalla completa', '全画面', '전체 화면', 'Во весь экран', 'Tam ekran', 'Toàn màn hình'],
     web_particles: ['Particle size', 'Tamaño de partículas', 'パーティクルの大きさ', '파티클 크기', 'Размер частиц', 'Parçacık boyutu', 'Cỡ hạt'],
     web_balls: ['Lane ball size', 'Tamaño de receptores', '判定点の大きさ', '판정점 크기', 'Размер точек', 'Şerit topu boyutu', 'Cỡ điểm nhận'],

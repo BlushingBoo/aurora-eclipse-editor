@@ -487,9 +487,10 @@ export class App {
         const size = h('div', { className: 'size' })
         const el = h('div', { className: 'stage', hidden: true }, this.pvCanvas, grab, size,
             h('div', { className: 'tools' },
-                iconButton('lock', t('web_lock'), () => {
+                iconButton('unlock', t('web_lock'), () => {
                     settings.pvLock = !settings.pvLock
                     this.refreshBar()
+                    if (this.sheet?.id === 'preview') this.renderPanel()
                 }, 'lock'),
                 iconButton('cog', t('web_preview_settings'), () => this.togglePanel('preview')),
                 iconButton('full', t('web_fullscreen'), () => {
@@ -651,7 +652,11 @@ export class App {
         this.zoom.refresh()
         this.speed.refresh()
         this.metroBtn.classList.toggle('on', settings.metronome)
-        this.stageEl.querySelector('.lock')?.classList.toggle('on', settings.pvLock)
+        const lock = this.stageEl.querySelector<HTMLElement>('.lock')!
+        lock.classList.toggle('on', settings.pvLock)
+        lock.replaceChildren(icon(settings.pvLock ? 'lock' : 'unlock'))
+        lock.title = t(settings.pvLock ? 'web_unlock' : 'web_lock')
+        lock.setAttribute('aria-label', lock.title)
         const total = this.audio.duration
         this.seekEl.querySelectorAll('i').forEach((i) => i.remove())
         for (const w of ofKind(this.editor.score, 'wp')) this.seekEl.append(h('i', { style: `left:${(this.editor.timing.toSec(w.tick) / total) * 100}%` }))
