@@ -4,7 +4,8 @@ const HOLD = 0.16
 const START = ((1 - SLOW) / (FAST - SLOW)) * (1 - HOLD)
 
 export const nearSpeed = (v: number) => Math.min(FAST, Math.max(SLOW, Math.round(v * 20) / 20))
-export const times = (v: number) => +v.toFixed(2) + '×'
+/** Always with both decimals, so that the text keeps still while the slider moves. */
+export const times = (v: number) => v.toFixed(2) + '×'
 
 /** Playback speeds on a slider from 0 to 1. */
 export const speedToPart = (v: number) => (v === 1 ? START + HOLD / 2 : ((v - SLOW) / (FAST - SLOW)) * (1 - HOLD) + (v > 1 ? HOLD : 0))
