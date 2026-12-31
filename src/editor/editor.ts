@@ -24,8 +24,8 @@ interface Past {
 }
 
 const HISTORY_LIMIT = 300
-/** The field widens by itself up to this lane when something lies that far out. */
-const OUTERMOST = 10
+/** The field widens by itself up to this lane when something lies that far out. The screen of the game ends there. */
+const OUTERMOST = 8
 
 /** The chart being edited, plus everything the UI needs to know about it. */
 /** What picking does to the selection. A family is a whole hold or group. */
@@ -313,6 +313,9 @@ export class Editor {
             shorten: 0, sfx: 0, connSfx: 0, invertSim: false, marker: 0, comment: '',
         }
     }
+    private placed(id: number) {
+        if (settings.selectPlaced) this.select([id])
+    }
     placeTap(tick: number, lane: number, mods = this.editMods) {
         if (this.at(tick, lane, (o) => o.kind === 'note')) return
         let id = 0
@@ -321,7 +324,7 @@ export class Editor {
             for (const m of mods) if (m !== 'delete') applyMod(d, id, m)
             giveSounds(d, id, mods)
         })
-        this.select([id])
+        this.placed(id)
     }
     placeHold(a: { tick: number; lane: number }, b: { tick: number; lane: number }, startMods: Mod[], endMods = this.editMods) {
         if (b.tick < a.tick) [a, b, startMods, endMods] = [b, a, endMods, startMods]
@@ -338,7 +341,7 @@ export class Editor {
             giveSounds(d, e.id, endMods)
         })
         // As in MMW4A only the start
-        this.select([id])
+        this.placed(id)
     }
     /** Adds a tick to the hold that passes this point, or extends the nearest one below. */
     placeTick(tick: number, lane: number, mods = this.editMods) {
@@ -359,7 +362,7 @@ export class Editor {
             for (const m of mods) if (m !== 'delete') applyMod(d, n.id, m)
             giveSounds(d, n.id, mods)
         })
-        this.select([id])
+        this.placed(id)
         return true
     }
     holdAt(tick: number, lane: number) {

@@ -21,7 +21,7 @@ const defaults = {
     division: 8,
     snapMode: 'absolute' as SnapMode,
     zoom: 1,
-    /** Whole lanes shown on each side of the nine real ones, 2 to 5. */
+    /** Whole lanes shown on each side of the nine real ones, 2 to 4. */
     laneExtension: 2,
     /** Where the strip beside the lanes is that scrolls and holds the cursor's arrow. */
     gutters: 'both' as 'left' | 'right' | 'both',
@@ -37,6 +37,8 @@ const defaults = {
     modSticks: 'both' as 'both' | 'swipe' | 'tap',
     /** Sounds that new notes start with, as in MMW4A's defaults window. */
     sfxDefaults: { tap: 0, flick: 0, hold: 0, tick: 0, conn: 0 } as SfxDefaults,
+    /** Whether a note that was just placed becomes the selection, as in MMW4A. */
+    selectPlaced: true,
     pinchZoom: true,
     noteSize: 1,
     waveform: true,
@@ -118,7 +120,7 @@ const values: Settings = { ...defaults, ...stored() }
 values.sfxDefaults = { ...defaults.sfxDefaults, ...values.sfxDefaults }
 values.colors = { ...defaults.colors, ...values.colors }
 // It used to count half lanes, up to 12
-values.laneExtension = Math.min(5, Math.max(2, Math.round(values.laneExtension) || 2))
+values.laneExtension = Math.min(4, Math.max(2, Math.round(values.laneExtension) || 2))
 
 let timer: ReturnType<typeof setTimeout> | undefined
 const write = () => {
