@@ -288,6 +288,7 @@ export class Stage {
 
     private drawEffects(ctx: CanvasRenderingContext2D, now: number, sh: number, point: (l: number, p: number) => [number, number], from: number) {
         const unit = sh * 0.084 * settings.pvParticleSize
+        const colors = particles()
         let i = upperBound(this.hits, now)
         while (--i >= 0 && now - this.hits[i].time < 0.38) {
             const n = this.hits[i]
@@ -297,7 +298,7 @@ export class Stage {
             const t = age / (small ? 0.3 : 0.38)
             const flick = !['tap', 'hold', 'tick'].includes(n.kind)
             if (t > 1) continue
-            const [ring, star] = PARTICLE[n.kind]
+            const [ring, star] = colors[n.kind]
             const [x, y] = point(n.lane, 1)
             const u = unit * (small ? 0.6 : 1)
             const grow = flick ? (t >= 1 ? 1 : 1 - 2 ** (-10 * t)) : 1 - (1 - t) ** 3
@@ -357,7 +358,7 @@ export class Stage {
      */
     private drawSpray(ctx: CanvasRenderingContext2D, now: number, sh: number, point: (l: number, p: number) => [number, number], from: number) {
         const unit = sh * 0.084 * settings.pvParticleSize
-        const stars = [tinted('particle_star'), tinted('particle_star', PARTICLE.hold[1])]
+        const stars = [tinted('particle_star'), tinted('particle_star', particles().hold[1])]
         for (const { chain, first, last } of this.holds) {
             if (first > now || last <= now - SPRAY_LIFE || chain[0].time < from) continue
             for (let slot = Math.floor((now - SPRAY_LIFE) / SPRAY_EVERY); slot * SPRAY_EVERY <= now; slot++)
@@ -510,14 +511,18 @@ const ribbon = (ctx: CanvasRenderingContext2D, p: [number, number, number][], al
 }
 
 /** [ring, star] colors of MMW4A's hit effects. */
-const PARTICLE: Record<PvNote['kind'], [string, string]> = {
-    tap: ['#0050ff', '#2690ff'],
-    hold: ['#40ff40', '#01c320'],
-    tick: ['#40ff40', '#01c320'],
-    left: ['#ff0000', '#fb7373'],
-    right: ['#ff8000', '#ffb46f'],
-    up: ['#ff0080', '#fb73b7'],
-    down: ['#8000ff', '#b773fb'],
+const BLUE = ['#0050ff', '#2690ff']
+const GREEN = ['#40ff40', '#01c320']
+const ORANGE = ['#ff8000', '#ffb46f']
+/** Colors of taps, holds and right flicks where a skin swaps them. The other flicks look alike in all skins. */
+const SWAPPED: Record<string, string[][] | undefined> = {
+    WhiteVoidA: [BLUE, ORANGE, GREEN],
+    WhiteVoidC: [GREEN, ORANGE, BLUE],
+    WhiteVoidD: [ORANGE, GREEN, BLUE],
+}
+const particles = (): Record<PvNote['kind'], string[]> => {
+    const [tap, hold, right] = SWAPPED[settings.pvNoteskin] ?? [BLUE, GREEN, ORANGE]
+    return { tap, hold, tick: hold, right, left: ['#ff0000', '#fb7373'], up: ['#ff0080', '#fb73b7'], down: ['#8000ff', '#b773fb'] }
 }
 const tints = new Map<string, HTMLCanvasElement>()
 export const forgetTints = () => tints.clear()
