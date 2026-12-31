@@ -7,6 +7,8 @@ export interface SavedFile {
     chart: Blob
     musicId?: string
     musicName?: string
+    /** Has changes that are in no file yet. */
+    dirty?: boolean
 }
 export interface Session extends SavedFile {
     dirty: boolean

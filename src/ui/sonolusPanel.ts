@@ -1,16 +1,16 @@
 import { t } from '../i18n'
-import { checkChart, LevelInfo, LevelLink, loadLevel, parseLink, Part, readInfo, SonolusError } from '../store/sonolus'
+import { checkChart, editorLink, LevelInfo, LevelLink, loadLevel, parseLink, Part, readInfo, SonolusError } from '../store/sonolus'
 import type { App } from './app'
 import { button, h, pickFile, toast } from './dom'
+import { levelLink } from './levelLink'
 import { field, text } from './panels'
 
-let link = ''
 const PARTS: Record<Part, string> = { info: 'web_sonolus_info', chart: 'web_sonolus_chart', song: 'web_sonolus_song', pictures: 'web_sonolus_pictures' }
 
 export const sonolusPanel = (app: App): Node[] => {
     const status = h('p', { className: 'hint' }, t('web_sonolus_hint'))
     const byHand = h('div', { className: 'list', style: 'gap:10px', hidden: true })
-    const input = text(link, (v) => (link = v), 'https://coconut.sonolus.com/aurora-eclipse/levels/…')
+    const input = text(levelLink.text, (v) => (levelLink.text = v), 'https://coconut.sonolus.com/aurora-eclipse/levels/…')
     input.inputMode = 'url'
     input.autocapitalize = 'off'
     input.spellcheck = false
@@ -21,8 +21,8 @@ export const sonolusPanel = (app: App): Node[] => {
     }
     const go = button(t('web_sonolus_load'), () => {
         if (running) return running.abort()
-        link = input.value
-        const level = parseLink(link)
+        levelLink.text = input.value
+        const level = parseLink(levelLink.text)
         if (!level) return say(t('web_sonolus_link'), true)
         byHand.hidden = true
         const mine = (running = new AbortController())
@@ -45,7 +45,18 @@ export const sonolusPanel = (app: App): Node[] => {
         if (e.key === 'Enter') go.click()
     })
     app.onPanelClose(() => running?.abort())
-    return [field(t('web_sonolus_url'), input, true), go, status, byHand]
+    const share = button(t('web_link_copy'), () => {
+        const level = parseLink(input.value)
+        if (!level) return say(t('web_sonolus_link'), true)
+        const address = editorLink(level, location.origin + location.pathname)
+        // Where the clipboard is out of reach, the link can still be copied from here
+        void Promise.resolve(navigator.clipboard?.writeText(address) ?? Promise.reject()).then(() => toast(t('web_link_copied')), () => say(address))
+    })
+    if (levelLink.atOnce) {
+        levelLink.atOnce = false
+        go.click()
+    }
+    return [field(t('web_sonolus_url'), input, true), go, share, status, byHand]
 }
 
 /** Browsers may still open what they may not read, so the files can be fetched by hand. */

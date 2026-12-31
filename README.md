@@ -46,6 +46,8 @@ The keyboard follows MMW4A. In addition, `0` picks the waypoint tool, Page Up an
 
 ## Load from Sonolus
 
+A link to the editor can open a level right away: `?level=131` for level 131 on coconut.sonolus.com, or `?level=` followed by any level link, such as `?level=https://coconut.sonolus.com/aurora-eclipse/levels/coconut-aurora-eclipse-131`. "Copy editor link" in the "Load from Sonolus" panel makes them.
+
 Sonolus servers do not let other websites read them, so the editor fetches levels through a small function on its own host, [api/sonolus.js](api/sonolus.js). Vercel runs it as it is, `npm run dev` and `npm run preview` do too. On a host that only serves files the editor explains how to fetch a level by hand. The function only reaches `sonolus.com` and its subdomains; the environment variable `SONOLUS_HOSTS` adds more, separated by commas.
 
 ## License

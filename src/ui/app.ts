@@ -15,6 +15,7 @@ import { keyTargets, TimelineInput } from '../timeline/input'
 import { TimelineView } from '../timeline/view'
 import { IconName, ask, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
+import { levelLink } from './levelLink'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
 import { watchKeyboard } from './keyboard'
@@ -180,7 +181,7 @@ export class App {
                 else if (!/^(image|video)\//.test(f.type)) void this.loadChart(f, f.name)
             }
         })
-        void this.restore()
+        void this.restore().then(() => this.openLink())
         const frame = (at: number) => {
             this.tick(at)
             requestAnimationFrame(frame)
@@ -1047,7 +1048,7 @@ export class App {
     /** Keeps the chart that is about to be replaced. */
     private async shelve() {
         this.pause()
-        if (this.editor.score.objs.size > 2 || this.session.musicId) await library.addRecent(this.saved(await this.editor.save())).catch(() => undefined)
+        if (this.editor.score.objs.size > 2 || this.session.musicId) await library.addRecent({ ...this.saved(await this.editor.save()), dirty: this.editor.dirty }).catch(() => undefined)
     }
     async newChart() {
         if (this.editor.dirty && !(await ask(t('web_unsaved_new'), t('new'), t('cancel')))) return
@@ -1071,10 +1072,11 @@ export class App {
             toast(`${t('error_load_score_file')}: ${(e as Error).message}`, true)
             return false
         }
+        this.editor.dirty = !!song?.dirty
         if (returnLook()) this.dropBackground()
         // The file does not name its song, but this browser may know it
         const known = song ?? (await library.recent()).find((r) => r.name === this.editor.fileName)
-        this.session = { name: this.editor.fileName, time: 0, chart: f, dirty: false, cursor: 0, musicId: known?.musicId, musicName: known?.musicName }
+        this.session = { name: this.editor.fileName, time: 0, chart: f, dirty: this.editor.dirty, cursor: 0, musicId: known?.musicId, musicName: known?.musicName }
         const music = known?.musicId && (await library.music(known.musicId))
         if (!music) this.session.musicId = this.session.musicName = undefined
         await this.setSong(music || undefined)
@@ -1086,7 +1088,12 @@ export class App {
     }
     /** Opens a level that was downloaded from a Sonolus server, with its song and pictures. */
     async openLevel({ info, chart, song, cover, background }: Loaded) {
-        const name = info.title.replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').slice(0, 100)
+        const title = info.title.replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').slice(0, 100)
+        // Someone's changed copy of the same level must not be replaced by the original
+        await this.shelve()
+        const taken = new Set((await library.recent()).filter((f) => f.dirty).map((f) => f.name))
+        let name = title
+        for (let i = 2; taken.has(name + '.gz'); i++) name = `${title} (${i})`
         if (!(await this.loadChart(chart, name + '.gz'))) return
         await this.attachSong(song, name)
         await presetIntro(this.editor.fileName.replace(/\.gz$/, ''), { title: info.title, credits: [info.artists, info.author && `Chart: ${info.author}`].filter(Boolean).join('\n'), level: info.rating, cover })
@@ -1142,6 +1149,23 @@ export class App {
     }
     private shiftMusic(ms: number) {
         if (ms) this.editor.edit('Music offset', (d) => (d.musicOffset = +(d.musicOffset + ms).toFixed(3)))
+    }
+    /** Links such as `?level=131` open that level. */
+    private async openLink() {
+        const level = new URLSearchParams(location.search).get('level')
+        if (!level) return
+        // Once dealt with it goes from the address, so that a reload brings back the chart as it was left
+        const forget = () => {
+            const url = new URL(location.href)
+            url.searchParams.delete('level')
+            history.replaceState(null, '', url)
+        }
+        // On a no it waits in that panel
+        levelLink.text = level
+        if (this.editor.dirty && !(await ask(t('web_link_unsaved'), t('web_sonolus_load'), t('web_link_later')))) return forget()
+        levelLink.atOnce = true
+        this.openPanel('sonolus')
+        this.onPanelClose(forget)
     }
     async restoreSong() {
         const { originalId, originalName, originalShift } = this.session

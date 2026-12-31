@@ -39,9 +39,22 @@ export interface LevelInfo {
     background?: BackgroundItem & { base: string }
 }
 
-/** Takes links from open.sonolus.com, sonolus:// links and addresses on the server itself. */
+/** Where levels for Aurora Eclipse are published. */
+const HOME = 'https://coconut.sonolus.com/aurora-eclipse'
+const HOME_NAME = 'coconut-aurora-eclipse-'
+
+/** A link to the editor that opens the level right away. For levels on the usual server the number is enough. */
+export const editorLink = (link: LevelLink, page: string) => {
+    const number = link.base === HOME && link.name.startsWith(HOME_NAME) ? link.name.slice(HOME_NAME.length) : ''
+    const level = /^\d+$/.test(number) ? number : `${link.base}/levels/${link.name}`
+    // Slashes and colons may stay as they are there, which keeps the link readable
+    return new URL('?level=' + encodeURIComponent(level).replace(/%2F/g, '/').replace(/%3A/g, ':'), page).href
+}
+
+/** Takes links from open.sonolus.com, sonolus:// links, addresses on the server itself and the numbers of levels on the usual one. */
 export const parseLink = (text: string): LevelLink | undefined => {
     let s = text.trim().replace(/[?#].*$/s, '').replace(/\/+$/, '')
+    if (/^\d+$/.test(s)) s = `${HOME}/levels/${HOME_NAME}${s}`
     let scheme = /^http:\/\//i.test(s) ? 'http' : 'https'
     s = s.replace(/^(https?|sonolus):\/\//i, '')
     if (/^open\.sonolus\.com\//i.test(s)) {

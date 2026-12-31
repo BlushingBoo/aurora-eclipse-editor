@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error plain JavaScript
 import { GET } from '../api/sonolus.js'
-import { checkChart, parseLink, parseMask, readInfo } from '../src/store/sonolus'
+import { checkChart, editorLink, parseLink, parseMask, readInfo } from '../src/store/sonolus'
 
 const link = parseLink('https://coconut.sonolus.com/aurora-eclipse/levels/coconut-aurora-eclipse-147')!
 describe('level links', () => {
@@ -16,6 +16,13 @@ describe('level links', () => {
         ]) expect(parseLink(s)?.info).toBe(info)
         expect(parseLink('http://localhost:8080/levels/a')?.info).toBe('http://localhost:8080/sonolus/levels/a')
         for (const s of ['', 'hello', 'https://coconut.sonolus.com/aurora-eclipse', 'https://x.com/levels/']) expect(parseLink(s)).toBeUndefined()
+    })
+    it('become links to the editor and back', () => {
+        const page = 'https://editor.example/sub/'
+        expect(editorLink(link, page)).toBe('https://editor.example/sub/?level=147')
+        const other = parseLink('https://other.sonolus.com/x/levels/a%20b&c')!
+        for (const l of [link, other]) expect(parseLink(new URL(editorLink(l, page)).searchParams.get('level')!)).toEqual(l)
+        expect(parseLink('147')).toEqual(link)
     })
     it('lead to the files of the level', () => {
         const item = { title: 'Xevel', artists: 'Tatsh', author: '##:Someone#265137', rating: 30, bgm: { url: 'https://cdn.sonolus.com/b' }, data: { url: '/repo/d' }, cover: { url: 'c' }, useBackground: { useDefault: true } }
