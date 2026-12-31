@@ -12,7 +12,7 @@ import { writeLevel } from '../model/write'
 import { LANGUAGES, loadLanguage, t } from '../i18n'
 import { library } from '../store/library'
 import { defaultColors, resetModifiers, Settings, settings } from '../store/settings'
-import { NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
+import { NOTESKINS, PREVIEW_NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
 import { picture } from './picture'
 import { ask, button, entry, h, iconButton, pickFile, toast } from './dom'
@@ -486,7 +486,7 @@ export const PANELS: Record<PanelId, Panel> = {
             field(t('preview_note_speed'), slider(settings.pvSpeed, 1, 20, 0.1, setting('pvSpeed'))),
             field(t('preview_note_size'), slider(settings.pvNoteSize, 0.5, 2, 0.05, setting('pvNoteSize'))),
             field(t('preview_connector_opacity'), slider(settings.pvConnectorOpacity, 0, 1, 0.05, setting('pvConnectorOpacity'), percent)),
-            field(t('noteskin'), select(NOTESKINS.map((n) => [n, n] as const), settings.pvNoteskin, setting('pvNoteskin'))),
+            field(t('noteskin'), select(PREVIEW_NOTESKINS.map((n) => [n, n] as const), settings.pvNoteskin, setting('pvNoteskin'))),
             field(t('web_stage'), select(STAGESKINS.map((n) => [n, n] as const), settings.pvStage, setting('pvStage'))),
             check(t('web_floating'), settings.pvFloating, (v) => (setting('pvFloating')(v), app.layoutStage())),
             field(t('opacity'), slider(settings.pvOpacity, 0.15, 1, 0.05, (v) => (setting('pvOpacity')(v), app.layoutStage()), percent)),

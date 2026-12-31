@@ -121,6 +121,8 @@ values.sfxDefaults = { ...defaults.sfxDefaults, ...values.sfxDefaults }
 values.colors = { ...defaults.colors, ...values.colors }
 // It used to count half lanes, up to 12
 values.laneExtension = Math.min(4, Math.max(2, Math.round(values.laneExtension) || 2))
+// The preview once offered this one too
+if (values.pvNoteskin === 'Legacy') values.pvNoteskin = defaults.pvNoteskin
 
 let timer: ReturnType<typeof setTimeout> | undefined
 const write = () => {

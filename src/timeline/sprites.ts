@@ -44,6 +44,8 @@ export const fitted = (img: HTMLImageElement, px: number): CanvasImageSource => 
 }
 
 export const NOTESKINS = ['Aurora', 'Legacy', 'Transparence', 'TranspARROWS', 'TRIsparence', 'WhiteVoidA', 'WhiteVoidB', 'WhiteVoidC', 'WhiteVoidD']
+/** Legacy is from when the timeline could not draw balls, and the game has nothing like it. */
+export const PREVIEW_NOTESKINS = NOTESKINS.filter((n) => n !== 'Legacy')
 export const STAGESKINS = ['Aurora', 'Eclipse']
 
 const SHARED = /^(SFX_|early_|hitbox_|note_|simline_|timeline_(mistake|question|info|speed_addition|opacity|timeskip))/
