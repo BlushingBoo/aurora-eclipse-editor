@@ -69,7 +69,8 @@ export class TimelineView {
     private rows: Obj[] = []
     private score?: Score
     private eased = new Map<number, string>()
-    private stacked = new Set<number>()
+    /** Spots with a glow, and what lies there: two things or more, or a relative speed change outside of any group. */
+    private glows: { tick: number; lane: number; objs: GroupedObj[] }[] = []
     private pairs: [Note, Note][] = []
     /** The notes of every hold in the order of time. */
     private chains: Note[][] = []
@@ -329,16 +330,16 @@ export class TimelineView {
             this.eased.set(o.id, from ? (o.ease ? '_mid' : '_end') : o.ease ? '_start' : '')
             running.set(key, o.ease)
         }
-        this.stacked.clear()
-        const spots = new Map<string, number>()
+        const spots = new Map<string, (typeof this.glows)[number]>()
         for (const o of this.rows) {
             if (!isGrouped(o) || (o.kind === 'note' && o.step === 'hidden')) continue
             const lane = o.kind === 'note' ? this.outlineLane(o) : o.lane
             const key = `${o.tick}/${lane.toFixed(2)}`
-            if (spots.has(key)) this.stacked.add(o.id)
-            else spots.set(key, o.id)
-            if (o.kind === 'speed' && o.add && !o.sub) this.stacked.add(o.id)
+            const spot = spots.get(key)
+            if (spot) spot.objs.push(o)
+            else spots.set(key, { tick: o.tick, lane, objs: [o] })
         }
+        this.glows = [...spots.values()].filter(({ objs }) => objs.length > 1 || objs.some((o) => o.kind === 'speed' && o.add && !o.sub))
     }
 
     // ---- drawing --------------------------------------------------------
@@ -375,6 +376,14 @@ export class TimelineView {
             if (chain[chain.length - 1].tick < from || chain[0].tick > to || !shown(chain[0])) continue
             this.drawHold(chain, front(chain[0]) || front(chain[chain.length - 1]) ? 1 : 0.35)
         }
+        // One for each spot, above the holds but below every note
+        if (settings.overlapGlow)
+            for (const { tick, lane, objs } of this.glows) {
+                if (tick < from || tick > to || !objs.some(shown)) continue
+                ctx.globalAlpha = objs.some(front) ? 1 : 0.35
+                this.put('note_overlap_warn', this.x(lane), this.y(tick), this.unit * 3.5)
+            }
+        ctx.globalAlpha = 1
         if (settings.simlines) this.drawSimlines(from, to, shown, front)
         for (const pass of [false, true])
             for (const o of visible) if (!isTiming(o) && front(o) === pass && shown(o)) this.drawObj(o, pass ? 1 : 0.35)
@@ -611,7 +620,6 @@ export class TimelineView {
                 if (settings.stepOutlines) this.put('timeline_hold_step_skipped', x, y, size)
                 x = this.x(this.outlineLane(o))
             }
-            if (settings.overlapGlow && this.stacked.has(o.id)) this.put('note_overlap_warn', x, y, u * 3.5)
             if (settings.hitboxes && this.editor.sel.has(o.id) && o.step !== 'hidden') this.drawHitbox(o, x)
             this.put(noteSprite(o), x, y, size)
             if (o.sfx) this.put(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][o.sfx], x + u * 0.42, y - u * 0.4, u * 0.55)
@@ -619,7 +627,6 @@ export class TimelineView {
             if (sim) this.put(sim, x - u * 0.42, y + u * 0.38, u * 0.65)
             if (o.shorten) this.put(['', 'early_perfect', 'early_great', 'early_good'][o.shorten], x, y, u, u * 1.5)
         } else {
-            if (settings.overlapGlow && this.stacked.has(o.id)) this.put('note_overlap_warn', x, y, u * 3.5)
             const cx = x + ((o.width - 1) * this.column) / 2
             this.put(this.modifierSprite(o), cx, y, size)
             const value = o.kind === 'speed' ? o.speed : o.kind === 'skip' ? o.skip : o.opacity
