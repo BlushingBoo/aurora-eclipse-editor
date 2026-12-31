@@ -175,7 +175,9 @@ export class LiveSession {
                 this.hooks.changed()
             }
         } catch (e) {
-            const why = e instanceof LiveError ? e.why : 'other'
+            let why = e instanceof LiveError ? e.why : 'other'
+            // It was there a moment ago, so the host is most likely just being updated
+            if (why === 'database') why = 'offline'
             if (why !== 'offline' && why !== 'other') {
                 this.asking = false
                 this.close()
