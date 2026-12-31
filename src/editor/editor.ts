@@ -24,6 +24,8 @@ interface Past {
 }
 
 const HISTORY_LIMIT = 300
+/** The field widens by itself up to this lane when something lies that far out. */
+const OUTERMOST = 10
 
 /** The chart being edited, plus everything the UI needs to know about it. */
 /** What picking does to the selection. A family is a whole hold or group. */
@@ -65,6 +67,7 @@ export class Editor {
 
     load(score: Score, fileName: string) {
         this.live = undefined
+        this.measure(score)
         this.score = score
         this.timing = new Timing(score)
         this.sel.clear()
@@ -119,6 +122,7 @@ export class Editor {
         if (this.past.length > HISTORY_LIMIT) this.past.shift()
         this.future = []
         this.dirty = true
+        this.measure(next)
         this.show(next)
         this.live?.local(base, next)
         this.emit('file')
@@ -144,6 +148,7 @@ export class Editor {
         const moved = layer !== this.layer
         this.layer = layer < 0 ? Math.max(0, Math.min(this.layer, layers.length - 1)) : layer
         this.dirty = true
+        this.measure(next)
         this.show({ ...next, layers })
         this.emit('file')
         if (moved) this.emit('view')
@@ -168,6 +173,7 @@ export class Editor {
         const now = this.score
         // With others around only one's own edit goes back, and only where nobody has changed it since
         const next = this.live ? takeBack(now, from, to) : to
+        this.measure(next)
         this.show(next)
         this.live?.local(now, next)
         this.emit('file')
@@ -200,8 +206,16 @@ export class Editor {
         if (this.score.layers[o.layer]?.hidden && o.layer !== this.layer) return false
         return this.showAll || o.layer === this.layer
     }
+    /** The outermost whole lane on each side. */
     get maxLane() {
-        return 5 + settings.laneExtension / 2
+        return Math.max(4 + settings.laneExtension, this.reach)
+    }
+    /** How far out the chart goes. It waits for a drag to end, or the lanes would move under the finger. */
+    private reach = 0
+    private measure(score: Score) {
+        let far = 0
+        for (const o of score.objs.values()) far = Math.max(far, Math.abs(o.lane))
+        this.reach = Math.min(OUTERMOST, Math.ceil(far))
     }
 
     // ---- selection ------------------------------------------------------
@@ -301,17 +315,21 @@ export class Editor {
     }
     placeTap(tick: number, lane: number, mods = this.editMods) {
         if (this.at(tick, lane, (o) => o.kind === 'note')) return
+        let id = 0
         this.edit('Place note', (d) => {
-            const n = d.add(this.newNote(tick, lane))
-            for (const m of mods) if (m !== 'delete') applyMod(d, n.id, m)
-            giveSounds(d, n.id, mods)
+            id = d.add(this.newNote(tick, lane)).id
+            for (const m of mods) if (m !== 'delete') applyMod(d, id, m)
+            giveSounds(d, id, mods)
         })
+        this.select([id])
     }
     placeHold(a: { tick: number; lane: number }, b: { tick: number; lane: number }, startMods: Mod[], endMods = this.editMods) {
         if (b.tick < a.tick) [a, b, startMods, endMods] = [b, a, endMods, startMods]
         if (a.tick === b.tick) b = { ...b, tick: a.tick + Math.max(1, Math.round(gridStep(settings.division))) }
+        let id = 0
         this.edit('Place hold', (d) => {
             const s = d.add(this.newNote(a.tick, a.lane)) as Note
+            id = s.id
             const e = d.add(this.newNote(b.tick, b.lane)) as Note
             d.addHold(s, [], e)
             for (const m of startMods) if (m !== 'delete') applyMod(d, s.id, m)
@@ -319,15 +337,19 @@ export class Editor {
             for (const m of endMods) if (m !== 'delete') applyMod(d, e.id, m)
             giveSounds(d, e.id, endMods)
         })
+        // As in MMW4A only the start
+        this.select([id])
     }
     /** Adds a tick to the hold that passes this point, or extends the nearest one below. */
     placeTick(tick: number, lane: number, mods = this.editMods) {
         const hold = this.holdAt(tick, lane)
         if (hold === undefined) return false
-        return this.edit('Place hold tick', (d) => {
+        let id = 0
+        this.edit('Place hold tick', (d) => {
             const h = d.holds.get(hold)!
             const end = d.note(h.end)!
             const n = d.add({ ...this.newNote(tick, lane), layer: end.layer, role: 'mid', hold }) as Note
+            id = n.id
             if (tick > end.tick) {
                 d.holds.set(hold, { ...h, mids: [...h.mids, end.id], end: n.id })
                 d.patch(end, { role: 'mid' })
@@ -337,6 +359,8 @@ export class Editor {
             for (const m of mods) if (m !== 'delete') applyMod(d, n.id, m)
             giveSounds(d, n.id, mods)
         })
+        this.select([id])
+        return true
     }
     holdAt(tick: number, lane: number) {
         let best: number | undefined

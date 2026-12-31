@@ -599,12 +599,17 @@ export class App {
 
     // ---- keeping the page up to date ----------------------------------------
 
+    private shownLanes = 0
     private changed(topic: Topic) {
         if (topic === 'score') {
             if (this.audio.playing) {
                 clearTimeout(this.rebuildTimer)
                 this.rebuildTimer = window.setTimeout(() => this.audio.playing && this.audio.rebuild(), 120)
             }
+        }
+        if (topic === 'score' && this.editor.maxLane !== this.shownLanes) {
+            this.shownLanes = this.editor.maxLane
+            this.resizeView()
         }
         if (topic === 'file') this.touchSession()
         if (topic === 'mods') for (const { fan, mods } of this.modFans) {

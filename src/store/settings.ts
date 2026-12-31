@@ -21,6 +21,7 @@ const defaults = {
     division: 8,
     snapMode: 'absolute' as SnapMode,
     zoom: 1,
+    /** Whole lanes shown on each side of the nine real ones, 2 to 5. */
     laneExtension: 2,
     /** Where the strip beside the lanes is that scrolls and holds the cursor's arrow. */
     gutters: 'both' as 'left' | 'right' | 'both',
@@ -116,6 +117,8 @@ let portrait = false
 const values: Settings = { ...defaults, ...stored() }
 values.sfxDefaults = { ...defaults.sfxDefaults, ...values.sfxDefaults }
 values.colors = { ...defaults.colors, ...values.colors }
+// It used to count half lanes, up to 12
+values.laneExtension = Math.min(5, Math.max(2, Math.round(values.laneExtension) || 2))
 
 let timer: ReturnType<typeof setTimeout> | undefined
 const write = () => {
