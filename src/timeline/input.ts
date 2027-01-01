@@ -616,7 +616,7 @@ export class TimelineInput {
     /** Moves the chart along with a finger. */
     private follow(dy: number) {
         const now = performance.now()
-        this.view.scrollTo(this.view.scroll + dy / this.view.pxPerTick)
+        this.view.scrollBy(dy)
         this.velocity = this.velocity * 0.6 + (dy / Math.max(1, now - this.moveTime)) * 0.4
         this.moveTime = now
     }
@@ -658,14 +658,15 @@ export class TimelineInput {
         r.y = y
         r.moved = true
         this.showMap(r.end)
-        view.race(r.direct ? view.mapTick(y, r.end) - view.scroll : (from - y) * r.speed, r.end)
+        if (r.direct) view.raceToMap(y, r.end)
+        else view.race((from - y) * r.speed, r.end)
     }
     zoomTo(zoom: number, y = this.view.anchorY, tick = this.view.tickAt(y)) {
         const following = this.view.playing && settings.followCursor && Math.abs(this.view.y(this.editor.cursor) - this.view.anchorY) < 40
         settings.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(zoom * 100) / 100))
         // Zooming in the middle of playback must not push the view off the cursor
         if (following) return this.view.invalidate()
-        this.view.scrollTo(tick - (this.view.anchorY - y) / this.view.pxPerTick)
+        this.view.putAt(tick, y)
     }
     private fling() {
         let t = performance.now()
@@ -674,7 +675,7 @@ export class TimelineInput {
             t = now
             this.velocity *= Math.exp(-dt / 280)
             if (Math.abs(this.velocity) < 0.02) return
-            this.view.scrollTo(this.view.scroll + (this.velocity * dt) / this.view.pxPerTick)
+            this.view.scrollBy(this.velocity * dt)
             this.frame = requestAnimationFrame(step)
         }
         this.frame = requestAnimationFrame(step)
@@ -688,7 +689,7 @@ export class TimelineInput {
             if (Math.abs(delta) < NOTCH) return this.zoomTo(settings.zoom * Math.exp(-delta / 500), p.y)
             return this.zoomTo(zoomStep(settings.zoom, delta < 0 ? 1 : -1), p.y)
         }
-        this.view.scrollTo(this.view.scroll - (delta * (e.shiftKey ? 4 : 1)) / this.view.pxPerTick)
+        this.view.scrollBy(-delta * (e.shiftKey ? 4 : 1))
         if (this.drag) this.update(this.last)
         else if (this.view.hover) {
             this.view.hover = this.spot(p)
@@ -708,7 +709,7 @@ export class TimelineInput {
                 const { y } = this.last
                 const push = y < edge ? edge - y : y > this.view.height - edge ? this.view.height - edge - y : 0
                 if (push) {
-                    this.view.scrollTo(this.view.scroll + (push * dt * 0.012) / this.view.pxPerTick)
+                    this.view.scrollBy(push * dt * 0.012)
                     this.update(this.last)
                 }
             }

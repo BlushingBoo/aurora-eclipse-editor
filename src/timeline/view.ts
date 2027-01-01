@@ -1,6 +1,6 @@
 import { Editor, PickMode } from '../editor/editor'
 import { simlineIcon } from '../editor/mods'
-import { gridStep } from '../model/tempo'
+import { gridStep, Timing } from '../model/tempo'
 import {
     byTickLane, GroupedObj, Hider, isGrouped, isTiming, Note, Obj, holdInTime, outlineNeighbours, Score, Sfx, SpeedChange, TimeSkip,
 } from '../model/types'
@@ -22,7 +22,8 @@ export interface Ghost {
     lane?: number
 }
 
-const PX_PER_BEAT = 96
+/** As in MMW4A, time passes evenly up the screen, and it is the tempo that puts beats closer together or further apart. */
+const PX_PER_SEC = 192
 export const [MIN_ZOOM, MAX_ZOOM] = [0.1, 8]
 /** The next full 10% from a zoom, for the wheel and the buttons. */
 export const zoomStep = (zoom: number, way: -1 | 1) => (way > 0 ? Math.floor(zoom * 10 + 1.001) : Math.ceil(zoom * 10 - 1.001)) / 10
@@ -59,8 +60,20 @@ export class TimelineView {
     /** The people this chart is being edited with. */
     others: { name: string; color: string; tick: number; sel: ReadonlySet<number> }[] = []
     playing = false
-    /** The selection is being dragged. */
-    moving = false
+    /**
+     * The selection is being dragged. Until it is let go, everything stays where the tempos from before
+     * put it: otherwise a tempo on the move would push the chart around under the finger.
+     */
+    get moving() {
+        return !!this.still
+    }
+    set moving(v: boolean) {
+        this.still = v ? this.editor.timing : undefined
+    }
+    private still?: Timing
+    private get timing() {
+        return this.still ?? this.editor.timing
+    }
     /** A gutter is being dragged. */
     scrolling = false
     /** Several fingers are racing through the chart, up to this tick. */
@@ -133,7 +146,7 @@ export class TimelineView {
      * chart it stays higher up, so the space before the first measure is not wasted.
      */
     get scroll() {
-        return Math.max(this.wanted, this.lowest)
+        return this.timing.toSec(this.wanted) < this.lowestSec ? this.lowest : this.wanted
     }
     set scroll(tick: number) {
         this.wanted = tick
@@ -143,11 +156,18 @@ export class TimelineView {
         return this.scroll <= this.lowest + 1 ? 0 : this.scroll
     }
     private get lowest() {
-        return (this.height - START_MARGIN - this.anchorY) / this.pxPerTick
+        return this.timing.toTick(this.lowestSec)
+    }
+    private get lowestSec() {
+        return (this.height - START_MARGIN - this.anchorY) / this.pxPerSec
+    }
+    /** The time at the anchor line. */
+    private get scrollSec() {
+        return Math.max(this.timing.toSec(this.wanted), this.lowestSec)
     }
     /** Where the chart or the song ends, whichever is later, with room to go on charting. */
-    get end() {
-        return Math.max(this.songEnd, this.rows[this.rows.length - 1]?.tick ?? 0) + Math.max(3840, (this.height / this.pxPerTick) * 0.75)
+    private get endSec() {
+        return this.timing.toSec(Math.max(this.songEnd, this.rows[this.rows.length - 1]?.tick ?? 0)) + Math.max(4, (this.height / this.pxPerSec) * 0.75)
     }
     private get songEnd() {
         this.index()
@@ -174,15 +194,16 @@ export class TimelineView {
         return out > -4 && out < (touch ? 40 : 24) && Math.abs(y - this.handleY) < (touch ? 20 : 11)
     }
     /**
-     * How many ticks the map scrolls per pixel, for a drag that begins at `y`. One speed for
+     * How many seconds the map scrolls per pixel, for a drag that begins at `y`. One speed for
      * both directions, or the chart would seem to drag on one side of the finger. Both ends
      * should be in reach, except from so near an edge that it would get too fast to aim.
      */
     raceSpeed(y: number, end: number, margin: number) {
-        const { scroll, lowest, height } = this
-        const map = Math.max(1, end - lowest) / height
-        const up = (end - scroll) / Math.max(1, y - margin)
-        const down = (scroll - lowest) / Math.max(1, height - margin - y)
+        const { scrollSec, lowestSec, height } = this
+        const last = this.timing.toSec(end)
+        const map = Math.max(0.001, last - lowestSec) / height
+        const up = (last - scrollSec) / Math.max(1, y - margin)
+        const down = (scrollSec - lowestSec) / Math.max(1, height - margin - y)
         return Math.min(map * 3, Math.max(map, up, down))
     }
     /** The bar on the map that stands for the whole chart. */
@@ -195,23 +216,28 @@ export class TimelineView {
         return x <= bar.x + bar.width + 12
     }
     private mapY(tick: number, end: number) {
-        return this.height - MAP_PAD - (Math.min(end, Math.max(0, tick)) / Math.max(1, end)) * (this.height - MAP_PAD * 2)
-    }
-    /** The tick at a height on the map. */
-    mapTick(y: number, end: number) {
-        return Math.min(1, Math.max(0, (this.height - MAP_PAD - y) / (this.height - MAP_PAD * 2))) * end
+        const { timing } = this
+        return this.height - MAP_PAD - (timing.toSec(Math.min(end, Math.max(0, tick))) / Math.max(0.001, timing.toSec(end))) * (this.height - MAP_PAD * 2)
     }
     /** The tick of the waypoint whose name on the map is at a point. */
     mapName(x: number, y: number) {
         const near = this.mapNames.filter((n) => x <= n.right && Math.abs(n.y - y) < 16)
         return near.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0]?.tick
     }
-    /** Scrolls by so many ticks, but not past the ends of the map. */
-    race(ticks: number, end: number) {
-        this.scrollTo(Math.min(Math.max(end, this.lowest), Math.max(this.lowest, this.scroll + ticks)))
+    /** Scrolls by so many seconds, but not past the ends of the map. */
+    race(seconds: number, end: number) {
+        this.raceTo(this.scrollSec + seconds, end)
     }
-    get pxPerTick() {
-        return (PX_PER_BEAT * settings.zoom) / 480
+    /** Scrolls to what is at a height on the map. */
+    raceToMap(y: number, end: number) {
+        this.raceTo(Math.min(1, Math.max(0, (this.height - MAP_PAD - y) / (this.height - MAP_PAD * 2))) * this.timing.toSec(end), end)
+    }
+    private raceTo(sec: number, end: number) {
+        const { lowestSec, timing } = this
+        this.scrollTo(timing.toTick(Math.min(Math.max(timing.toSec(end), lowestSec), Math.max(lowestSec, sec))))
+    }
+    private get pxPerSec() {
+        return PX_PER_SEC * settings.zoom
     }
     /** Width of the smallest column on screen: a lane, or half of one. */
     get column() {
@@ -233,13 +259,13 @@ export class TimelineView {
         return this.center + lane * this.laneWidth
     }
     y(tick: number) {
-        return this.anchorY - (tick - this.scroll) * this.pxPerTick
+        return this.anchorY - (this.timing.toSec(tick) - this.scrollSec) * this.pxPerSec
     }
     laneAt(x: number) {
         return (x - this.center) / this.laneWidth
     }
     tickAt(y: number) {
-        return this.scroll + (this.anchorY - y) / this.pxPerTick
+        return this.timing.toTick(this.scrollSec + (this.anchorY - y) / this.pxPerSec)
     }
     /** Where the outline of a hold passes a skip mid. */
     outlineLane(n: Note) {
@@ -260,6 +286,14 @@ export class TimelineView {
     scrollTo(tick: number) {
         this.scroll = tick
         this.invalidate()
+    }
+    /** Moves the chart down by so many pixels. */
+    scrollBy(px: number) {
+        this.scrollTo(this.timing.toTick(this.scrollSec + px / this.pxPerSec))
+    }
+    /** Scrolls so that a tick is at a height. */
+    putAt(tick: number, y: number) {
+        this.scrollTo(this.timing.toTick(this.timing.toSec(tick) - (this.anchorY - y) / this.pxPerSec))
     }
     /** Brings a tick on screen only if it is not there already. */
     reveal(tick: number) {
@@ -461,17 +495,13 @@ export class TimelineView {
     private drawWaveform() {
         const { ctx, height } = this
         const { data, perSec } = this.peaks!
-        const { timing, score } = this.editor
-        const offset = score.musicOffset / 1000
-        const { center } = this
+        const offset = this.editor.score.musicOffset / 1000
+        const { center, pxPerSec } = this
         const half = (this.laneWidth * 9) / 2
         ctx.globalAlpha = settings.waveformOpacity
         ctx.fillStyle = settings.colors.waveform
-        // Time passes evenly down the screen, unless the tempo changes on it
-        const [low, high] = [this.tickAt(height), this.tickAt(0)]
-        const [t0, t1] = [timing.toSec(low), timing.toSec(high)]
-        const even = timing.bpmAt(low) === timing.bpmAt(high)
-        const at = (y: number) => Math.floor(((even ? t1 + ((t0 - t1) * y) / height : timing.toSec(this.tickAt(y))) - offset) * perSec)
+        const top = this.scrollSec + this.anchorY / pxPerSec - offset
+        const at = (y: number) => Math.floor((top - y / pxPerSec) * perSec)
         let i0 = at(height)
         for (let y = height - 1; y >= 0; y--) {
             const i1 = at(y)
@@ -498,7 +528,8 @@ export class TimelineView {
             if (start > top) break
             const end = timing.measureToTick(measure + 1)
             const beat = (4 / timing.sigAt(start).den) * 480
-            if (step * this.pxPerTick > 4) {
+            const pxPerTick = (this.y(start) - this.y(end)) / (end - start)
+            if (step * pxPerTick > 4) {
                 // As in MMW4A, the finer the fraction of the beat, the shorter and fainter its line
                 const fractions = new Map<number, number[]>()
                 for (let t = start + step; t < end - 1; t += step) {
@@ -521,7 +552,7 @@ export class TimelineView {
             ctx.strokeStyle = c.beat
             ctx.globalAlpha = 0.6
             ctx.beginPath()
-            if (beat * this.pxPerTick > 4) for (let t = start + beat; t < end - 1; t += beat) this.line(t)
+            if (beat * pxPerTick > 4) for (let t = start + beat; t < end - 1; t += beat) this.line(t)
             ctx.stroke()
             ctx.globalAlpha = 1
             ctx.lineWidth = 2
@@ -568,10 +599,11 @@ export class TimelineView {
             const b = chain[i]
             if (b.step === 'skip') continue
             for (let j = sound; j <= i; j++) {
-                const at = (tick: number) => (b.tick === a.tick ? b.lane : a.lane + ((b.lane - a.lane) * (tick - a.tick)) / (b.tick - a.tick))
-                const t0 = j === sound ? a.tick : chain[j - 1].tick
-                const t1 = chain[j].tick
-                const [x0, y0, x1, y1] = [this.x(at(t0)), this.y(t0), this.x(at(t1)), this.y(t1)]
+                const [y0, y1] = [this.y(j === sound ? a.tick : chain[j - 1].tick), this.y(chain[j].tick)]
+                const [ya, yb] = [this.y(a.tick), this.y(b.tick)]
+                // Straight on the screen and in the game, also across a change of tempo
+                const at = (y: number) => this.x(b.tick === a.tick ? b.lane : a.lane + ((b.lane - a.lane) * (y - ya)) / (yb - ya))
+                const [x0, x1] = [at(y0), at(y1)]
                 ctx.globalAlpha = alpha
                 ctx.fillStyle = CONNECTOR[chain[j].connSfx]
                 ctx.beginPath()
@@ -689,8 +721,7 @@ export class TimelineView {
      * there, and any note may be cut shorter.
      */
     private drawHitbox(o: Note, x: number) {
-        const { ctx } = this
-        const { timing } = this.editor
+        const { ctx, timing } = this
         const t = timing.toSec(o.tick)
         const plainTick = (o.role === 'mid' || o.role === 'end') && o.flick === 'none'
         const early = o.shorten || (plainTick ? 3 : 4)
@@ -854,11 +885,11 @@ export class TimelineView {
     private drawScrollMark() {
         if (!this.scrolling) return
         const { ctx, width, height, gutter } = this
-        const shown = height / this.pxPerTick
-        const from = this.lowest
-        const range = Math.max(1, this.end - from)
+        const shown = height / this.pxPerSec
+        const from = this.lowestSec
+        const range = Math.max(0.001, this.endSec - from)
         const size = Math.max(28, (height * shown) / (range + shown))
-        const y = (height - size) * (1 - Math.min(1, (this.scroll - from) / range))
+        const y = (height - size) * (1 - Math.min(1, (this.scrollSec - from) / range))
         ctx.fillStyle = '#4a94ff'
         const w = Math.min(24, gutter - 6)
         const at = [...(this.left ? [3] : []), ...(this.right < width ? [width - w - 3] : [])]
