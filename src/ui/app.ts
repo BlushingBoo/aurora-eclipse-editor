@@ -41,7 +41,7 @@ const FAMILIES: Mod[][] = [
     ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none', 'hidden'],
     ['win-perfect', 'win-great', 'win-good', 'win-none'],
     ['skip', 'hidden', 'tick-none'],
-    // The reset of this fan covers these as well
+    // The reset of the subtyping fan covers these as well
     ['tick-none', 'ease'], ['tick-none', 'type'], ['tick-none', 'sim'], ['tick-none', 'sub'],
     ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
@@ -153,7 +153,7 @@ export class App {
             contextMenu: (x, y) => this.contextMenu(x, y),
             seek: (tick) => this.seek(tick),
             hear: (tick) => this.hear(tick),
-            modUsed: () => this.modUsed(),
+            modUsed: (keep) => this.modUsed(keep),
             message: (key) => toast(t(key)),
         })
     }
@@ -311,11 +311,10 @@ export class App {
                 c('tick-none', t('web_reset'), { glyph: 'tick-none' }),
             ],
             [
-                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }), c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
                 c('sim', t('web_simline'), { img: tl('simline_disabled') }), c('mark', t('web_mark'), { img: tl('timeline_question_comment') }),
                 c('unmark', t('web_unmark'), { glyph: 'unmark' }),
             ],
-        ], ['skip', 'hidden', 'tick-none', 'sim', 'type', 'ease', 'mark', 'unmark', 'sub'], { lean: true })
+        ], ['skip', 'hidden', 'tick-none', 'sim', 'mark', 'unmark', 'sub'], { lean: true })
         const sounds = (kind: 'sfx' | 'conn'): Choice[] =>
             [1, 2, 3, 4].map((n) => c(`${kind}-${n}` as Mod, (kind === 'conn' ? t('web_connector') + ' ' : '') + (n === 1 ? t('web_mute') : `${n}`), {
                 img: tl(['', 'SFX_Mute', 'SFX_Alt2', 'SFX_Alt3', 'SFX_Alt4'][n]),
@@ -344,9 +343,15 @@ export class App {
         })
         add('web_values', () => picture(skin('speed_change_positive')), () => [
             // Every step has its plus right behind its minus, the finest ones first
-            AMOUNTS.map((a) => c(`by-${a}`, `−${a}`, { text: '−' + String(a).replace('0.', '.') })),
-            AMOUNTS.map((a) => c(`by+${a}`, `+${a}`, { text: '+' + String(a).replace('0.', '.') })),
-        ], STEP_MODS, { aligned: true, lean: true })
+            [
+                c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }),
+                ...AMOUNTS.map((a) => c(`by-${a}`, `−${a}`, { text: '−' + String(a).replace('0.', '.') })),
+            ],
+            [
+                c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
+                ...AMOUNTS.map((a) => c(`by+${a}`, `+${a}`, { text: '+' + String(a).replace('0.', '.') })),
+            ],
+        ], [...STEP_MODS, 'ease', 'type'], { aligned: true, lean: true })
         return left
     }
 
@@ -822,7 +827,8 @@ export class App {
         const editing = !SELECT_MODS.has(id)
         // Changing what is selected and getting ready for what comes next look alike, so the gesture tells them apart
         const way = tapped ? 'tap' : 'swipe'
-        const apply = editing && editor.sel.size > 0 && (settings.modApplies === 'both' || settings.modApplies === way)
+        // While a box is being drawn, it is the box that the choice is for
+        const apply = editing && !this.input.boxing && editor.sel.size > 0 && (settings.modApplies === 'both' || settings.modApplies === way)
         const stick = settings.modLasts !== 'held' && (settings.modSticks === 'both' || settings.modSticks === way)
         if (settings.modLasts === 'always') {
             const on = !editor.mods.has(id)
@@ -846,9 +852,9 @@ export class App {
         this.oneShot = editing
     }
     private oneShot = false
-    private modUsed() {
+    private modUsed(keep = false) {
         if (this.sliding) this.used = true
-        if (!this.oneShot || settings.modLasts === 'always') return
+        if (keep || !this.oneShot || settings.modLasts === 'always') return
         this.oneShot = false
         queueMicrotask(() => this.editor.clearMods())
     }

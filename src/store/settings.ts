@@ -35,6 +35,8 @@ const defaults = {
     modApplies: 'tap' as 'both' | 'swipe' | 'tap' | 'none',
     /** Which way leaves a modifier on afterwards, unless it just changed the selection. */
     modSticks: 'both' as 'both' | 'swipe' | 'tap',
+    /** Whether a selection box goes by the modifiers that are active when it ends, as in MMW4A, or when it starts. */
+    boxMods: 'end' as 'end' | 'start',
     /** Sounds that new notes start with, as in MMW4A's defaults window. */
     sfxDefaults: { tap: 0, flick: 0, hold: 0, tick: 0, conn: 0 } as SfxDefaults,
     /** Whether a note that was just placed becomes the selection, as in MMW4A. */
@@ -190,5 +192,5 @@ export const defaultLook = () => {
 // The picture itself is gone after a reload
 returnLook()
 export const resetModifiers = () => {
-    for (const k of ['modLasts', 'modApplies', 'modSticks'] as const) (settings as Record<typeof k, string>)[k] = defaults[k]
+    for (const k of ['modLasts', 'modApplies', 'modSticks', 'boxMods'] as const) (settings as Record<typeof k, string>)[k] = defaults[k]
 }

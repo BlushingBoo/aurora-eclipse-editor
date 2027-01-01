@@ -45,7 +45,7 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
 
     const exact = mod.startsWith('by') ? +mod.slice(2) : 0
     const step = exact || STEP[mod]
-    // The reset of the subtyping fan takes back everything else in it, except comments
+    // The reset of the subtyping fan also takes back the easing and the type, which sit with the values
     const reset = mod === 'reset' || mod === 'tick-none'
     if (o.kind === 'speed') {
         if (mod === 'ease') d.patch(o, { ease: true })

@@ -34,8 +34,8 @@ export interface Hooks {
     seek(tick: number): void
     /** A finger or the mouse is at this tick, where the song should be heard. */
     hear(tick: number): void
-    /** Something was tapped while a modifier was held. */
-    modUsed(): void
+    /** Something was tapped while a modifier was held. With `keep` it did nothing to it, so one that waits for the next note still does. */
+    modUsed(keep?: boolean): void
     message(key: string): void
 }
 
@@ -107,7 +107,22 @@ export class TimelineInput {
                 this.pasteLane = 0
                 this.refreshPaste()
             }
+            if (t === 'mods' && this.boxing) this.update(this.last)
         })
+        for (const type of ['keydown', 'keyup'] as const)
+            addEventListener(type, (e) => {
+                if (!this.boxing) return
+                this.readKeys(e)
+                this.update(this.last)
+            })
+    }
+    /** A box is being drawn, and what is active when it ends decides what it does. */
+    get boxing() {
+        return this.drag?.kind === 'box' && settings.boxMods === 'end'
+    }
+    private readKeys(e: Pick<Press, 'ctrlKey' | 'metaKey' | 'altKey'>) {
+        this.ctrl = e.ctrlKey || e.metaKey
+        this.alt = e.altKey
     }
 
     private point(e: Press | WheelEvent): Finger {
@@ -183,8 +198,7 @@ export class TimelineInput {
         }
         this.primary = e.pointerId
         this.start = this.last = p
-        this.ctrl = e.ctrlKey || e.metaKey
-        this.alt = e.altKey
+        this.readKeys(e)
         this.begin(p)
         this.autoScroll()
     }
@@ -196,6 +210,10 @@ export class TimelineInput {
         if (this.alt) return 'remove'
         if (this.ctrl) return box ? 'add' : 'toggle'
         return PICKS.find(([m]) => mods.has(m))?.[1]
+    }
+    private boxMods(): { mode: PickMode; mods: Mod[] } {
+        const mode = this.pickMode(true)
+        return { mode: mode ?? 'replace', mods: mode ? [] : this.editor.editMods }
     }
     private begin(p: Finger) {
         const { editor, view } = this
@@ -285,6 +303,7 @@ export class TimelineInput {
         if (this.pinch) return this.updatePinch()
         if (e.pointerId !== this.primary) return
         this.last = p
+        if (this.boxing) this.readKeys(e)
         this.update(p)
     }
 
@@ -296,9 +315,11 @@ export class TimelineInput {
             case 'pending': {
                 if (!far) return
                 const { hit } = drag
-                const mode = this.pickMode(true)
-                if (hit && !mode && !editor.editMods.length) {
-                    if (!editor.sel.has(hit.id)) editor.select([hit.id])
+                if (hit) {
+                    // Modifiers are for taps and boxes. Here they only decide, as in MMW4A, whether the selection comes along
+                    const mode = this.pickMode(true)
+                    if (!editor.sel.has(hit.id)) editor.select([hit.id], mode === 'toggle' ? 'add' : mode === 'remove' ? 'replace' : mode)
+                    if (editor.mods.size) this.hooks.modUsed(true)
                     this.drag = {
                         kind: 'move',
                         base: editor.score,
@@ -309,7 +330,7 @@ export class TimelineInput {
                     this.heard = hit.tick
                 } else {
                     const t = view.tickAt(this.start.y)
-                    this.drag = { kind: 'box', mode: mode ?? 'replace', mods: mode ? [] : editor.editMods, box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
+                    this.drag = { kind: 'box', ...this.boxMods(), box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
                 }
                 return this.update(p)
             }
@@ -324,6 +345,7 @@ export class TimelineInput {
             }
             case 'box':
                 drag.box = { ...drag.box, x1: p.x, tick1: view.tickAt(p.y) }
+                if (this.boxing) Object.assign(drag, this.boxMods())
                 view.box = drag.box
                 view.boxMode = drag.mode
                 // Shows what will be selected before the finger lifts
@@ -380,6 +402,10 @@ export class TimelineInput {
         this.primary = undefined
         const { drag, view } = this
         if (cancelled || !drag) return this.cancel()
+        if (this.boxing) {
+            this.readKeys(e)
+            Object.assign(drag, this.boxMods())
+        }
         this.drag = undefined
         view.moving = view.scrolling = false
         this.finish(drag, e)
