@@ -24,6 +24,8 @@ export interface FanOptions {
     aligned?: boolean
     /** At the bottom of the screen, every row starts as far to the side as it can instead of around the middle. */
     lean?: boolean
+    /** At the bottom of the screen, aligned rows start straight beside the button and wind around its top in a tight half circle. */
+    wrap?: boolean
     /** The inner row spans the half circle around the button. */
     half?: boolean
     /** Four choices around the finger, picked by direction: up, left, down, right. A fifth sits between up and left. */
@@ -323,7 +325,8 @@ export class Fan {
         // Corner buttons sweep a quarter, and further the closer they are to the middle
         const edge = sign > 0 ? c.x : innerWidth - c.x
         const inward = Math.min(1, edge / (innerWidth / 2))
-        const [a0, most] = low ? [4, 162] : c.y < innerHeight * 0.3 ? [-80, 25] : [-62, 62]
+        const wrap = low && !!this.o.wrap
+        const [a0, most] = low ? [4, wrap ? 180 : 162] : c.y < innerHeight * 0.3 ? [-80, 25] : [-62, 62]
         // The left thumb should not have to reach over to the right, so there the fans near the middle lean left
         const aim = low ? 48 + (sign > 0 ? 77 : 42) * inward : 0
         const out: [number, number][] = []
@@ -336,7 +339,7 @@ export class Fan {
             const end = () => Math.min(most, (Math.acos(Math.max(-1, Math.min(1, (ORB / 2 + 10 - edge) / last()))) * 180) / Math.PI)
             const sweep = () => (GAP * gaps * 180) / Math.PI / radius
             // Leaning to the side only works with a short arc
-            while (sweep() > (low && this.o.lean ? Math.min(100, end() - a0) : end() - a0) && radius < 200) radius += 2
+            while (sweep() > (low && this.o.lean && !wrap ? Math.min(100, end() - a0) : end() - a0) && radius < 200) radius += 2
             const from = Math.min(end(), Math.max(a0 + sweep(), low && this.o.lean ? 180 : aim + sweep() / 2))
             const step = sweep() / gaps
             rows.forEach((row, k) =>

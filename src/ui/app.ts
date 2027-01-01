@@ -351,7 +351,7 @@ export class App {
                 c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
                 ...AMOUNTS.map((a) => c(`by+${a}`, `+${a}`, { text: '+' + String(a).replace('0.', '.') })),
             ],
-        ], [...STEP_MODS, 'ease', 'type'], { aligned: true, lean: true })
+        ], [...STEP_MODS, 'ease', 'type'], { aligned: true, lean: true, wrap: true })
         return left
     }
 
