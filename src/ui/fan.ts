@@ -24,7 +24,7 @@ export interface FanOptions {
     aligned?: boolean
     /** At the bottom of the screen, every row starts as far to the side as it can instead of around the middle. */
     lean?: boolean
-    /** At the bottom of the screen, aligned rows start straight beside the button and wind around its top in a tight half circle. */
+    /** At the bottom of the screen, aligned rows start straight beside the button and wind around its top in a tight half circle. The outer row sits in the gaps of the inner one. */
     wrap?: boolean
     /** The inner row spans the half circle around the button. */
     half?: boolean
@@ -314,6 +314,28 @@ export class Fan {
             })
         })
     }
+    /** The first of each row stand side by side. Every further one comes as close to the button as the gap before its neighbour lets it. */
+    private nestedRows(rows: unknown[][], c: { x: number; y: number }, sign: number, radius: number, from: number, step: number) {
+        const spot = (deg: number, r: number): [number, number] => [c.x + Math.cos((deg * Math.PI) / 180) * r * sign, c.y - Math.sin((deg * Math.PI) / 180) * r]
+        const apart = GAP + 4
+        const taken: [number, number][] = []
+        return rows.map((row, k) =>
+            row.map((_, i) => {
+                let best = { deg: from - step * i, r: radius + (GAP + 6) * k }
+                if (k && i) {
+                    best.r = Infinity
+                    for (let deg = from - step * (i - 1); deg >= from - step * i; deg--) {
+                        let r = radius
+                        while (taken.some(([x, y]) => Math.hypot(x - spot(deg, r)[0], y - spot(deg, r)[1]) < apart)) r++
+                        if (r < best.r) best = { deg, r }
+                    }
+                }
+                const at = spot(best.deg, best.r)
+                taken.push(at)
+                return at
+            }),
+        )
+    }
     /** Arcs around the button that open towards the middle of the screen. */
     private arcSpots(rows: unknown[][]): [number, number][] {
         const c = this.center()
@@ -342,7 +364,8 @@ export class Fan {
             while (sweep() > (low && this.o.lean && !wrap ? Math.min(100, end() - a0) : end() - a0) && radius < 200) radius += 2
             const from = Math.min(end(), Math.max(a0 + sweep(), low && this.o.lean ? 180 : aim + sweep() / 2))
             const step = sweep() / gaps
-            rows.forEach((row, k) =>
+            if (wrap) placed.push(...this.nestedRows(rows, c, sign, radius, from, step))
+            else rows.forEach((row, k) =>
                 placed.push(
                     row.map((_, i) => {
                         const [a, r] = [((from - step * i) * Math.PI) / 180, radius + (GAP + 6) * k]
