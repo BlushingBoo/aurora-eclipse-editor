@@ -225,9 +225,9 @@ export class TimelineInput {
         if (this.ctrl) return box ? 'add' : 'toggle'
         return PICKS.find(([m]) => mods.has(m))?.[1]
     }
-    /** Something is active that is there for selecting, and not only the tool. */
+    /** Any choice of the selection button is active, with deleting and resetting, or that button is held. */
     private get selecting() {
-        return this.editor.selectHeld || !!this.pickMode(true)
+        return this.editor.selectHeld || this.editor.picking || !!this.pickMode(true)
     }
     private beginBox(p: Finger) {
         const t = this.view.tickAt(this.start.y)
