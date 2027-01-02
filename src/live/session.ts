@@ -368,9 +368,9 @@ export class LiveSession {
         this.tell()
         return !r.missing
     }
-    /** Sends someone away for as long as the room exists. `address` tells whether that also goes for others at their internet address. */
+    /** Sends someone away for as long as the room exists. `address` tells whether that also goes for others at their internet address, `app` that it at least goes for all programs without a key there. */
     kick(whom: string) {
-        return call<{ missing?: boolean; address?: boolean }>({ op: 'kick', ...this.self, whom })
+        return call<{ missing?: boolean; address?: boolean; app?: boolean }>({ op: 'kick', ...this.self, whom })
     }
     /** Waits until everything that the server has is in the chart here. */
     async catchUp() {

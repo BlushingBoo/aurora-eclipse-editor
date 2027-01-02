@@ -98,6 +98,12 @@ export const addressOf = (headers, room) => {
     return ip ? hash(`${room} ${ip}`) : null
 }
 
+/**
+ * A program without a key has a new name each time it joins, so only its address can keep it out. Unlike a
+ * whole address this can be the one of the host too, or an unknown one: browsers from there have keys.
+ */
+const keyless = (addr) => 'app:' + (addr ?? '')
+
 /** Free places are found and taken in one go. When two people take the same one, the later tries again. */
 const takeSlot = async (db, room, me, who, addr) => {
     await db.query(`delete from live_people where room = $1 and at < now() - interval '1 hour'`, [room])
@@ -182,7 +188,7 @@ const OPS = {
         const addr = addressOf(headers, room)
         const { rows } = await db.query(
             `update live_rooms set used = now() where id = $1
-             returning name, base, base_seq, host is distinct from $2 and exists (select 1 from live_bans b where b.room = $1 and b.mark in ($2, $3)) as banned`, [room, who, addr])
+             returning name, base, base_seq, host is distinct from $2 and exists (select 1 from live_bans b where b.room = $1 and b.mark in ($2, $3, $4)) as banned`, [room, who, addr, key === undefined ? keyless(addr) : null])
         if (!rows.length) throw new Refusal(404, 'gone')
         if (rows[0].banned) throw new Refusal(403, 'kicked')
         return { slot: await takeSlot(db, room, me, who, addr), name: rows[0].name, doc: rows[0].base, seq: Number(rows[0].base_seq) }
@@ -264,10 +270,11 @@ const OPS = {
         if (!one || one.who === who) return { missing: true }
         // Two in one home, or a server that does not say where calls come from: then it would hit the host as well
         const address = !!one.addr && one.addr !== self?.addr
-        await db.query('insert into live_bans (room, mark) select $1, m from unnest($2::text[]) m on conflict do nothing', [room, address ? [one.who, one.addr] : [one.who]])
+        const app = !one.who.startsWith('k:')
+        await db.query('insert into live_bans (room, mark) select $1, m from unnest($2::text[]) m on conflict do nothing', [room, [one.who, ...(address ? [one.addr] : []), ...(app ? [keyless(one.addr)] : [])]])
         const gone = await db.query('delete from live_people where room = $1 and coalesce(who, me) = $2 returning me', [room, one.who])
         await db.query('delete from live_mail where room = $1 and sender = any($2::text[])', [room, gone.rows.map((p) => p.me)])
-        return { address }
+        return { address, app }
     },
 }
 

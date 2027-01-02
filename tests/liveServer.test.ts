@@ -73,9 +73,10 @@ describe('rooms on the server', () => {
 
 describe('the host', () => {
     const room = id('hosted')
-    const person = (name: string, ip: string, key: string | undefined = id('key-' + name)) => {
-        const me = id(name)
-        const headers = { 'x-forwarded-for': ip + ', 10.0.0.1' }
+    const person = (name: string, ip: string, ...keys: (string | undefined)[]) => {
+        const key = keys.length ? keys[0] : id('key-' + name.replace(/\./g, '_'))
+        const me = id(name.replace(/\./g, '_'))
+        const headers: Record<string, string> = ip ? { 'x-forwarded-for': ip + ', 10.0.0.1' } : {}
         return {
             me, ip,
             call: (op: string, more = {}) => call({ op, room, me, key, ...more }, headers),
@@ -177,6 +178,21 @@ describe('the host', () => {
         expect((await person('near2', ben.ip).call('join')).status).toBe(200)
         expect((await person('ben2', ben.ip, id('key-ben')).call('join')).status).toBe(200)
         expect(await ben.call('kick', { whom: ben.me })).toMatchObject({ status: 400 })
+    })
+    it('keeps out a program that has no key, also from the address of the host or an unknown one', async () => {
+        for (const ip of [ben.ip, '']) {
+            const first = person('app1' + ip, ip, undefined)
+            expect((await first.call('join')).status).toBe(200)
+            expect(await ben.call('kick', { whom: first.me })).toMatchObject({ address: false, app: true })
+            // It takes a new name each time
+            expect(await person('app2' + ip, ip, undefined).call('join')).toMatchObject({ status: 403, why: 'kicked' })
+            const browser = person('web' + ip, ip)
+            expect((await browser.call('join')).status).toBe(200)
+            await browser.call('leave', { bye: true })
+        }
+        const elsewhere = person('app3', '8.8.8.8', undefined)
+        expect((await elsewhere.call('join')).status).toBe(200)
+        await elsewhere.call('leave')
     })
     it('takes the addresses of one home as one', () => {
         const at = (ip: string) => addressOf(new Headers({ 'x-real-ip': ip }), room)

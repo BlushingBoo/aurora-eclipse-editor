@@ -1458,7 +1458,7 @@ export class App {
             const now = live.people.find((x) => x.id === p.id)
             const done = now && (await live.kick(now.me))
             if (!done || done.missing) toast(named('web_live_not_here', name), true)
-            else toast(named(done.address ? 'web_live_kick_done' : 'web_live_kick_same', name), !done.address)
+            else toast(named(done.address ? 'web_live_kick_done' : done.app ? 'web_live_kick_app' : 'web_live_kick_same', name), !done.address)
             if (!back.checked || typeof before !== 'object') return live.tell()
             await live.catchUp()
             if (this.live === live) this.editor.restore('Roll back', before.score)
