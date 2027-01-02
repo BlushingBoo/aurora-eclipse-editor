@@ -295,20 +295,23 @@ export class Fan {
     }
     /**
      * Where there is another row of buttons below, a few choices fit close around the button.
-     * They start straight beside it and go up, which keeps all of it on the thumb's side.
+     * The first row starts straight beside it and goes up, which keeps all of it on the thumb's side.
+     * The second one is centered behind the first.
      */
     private aroundSpots(rows: unknown[][]): [number, number][] | undefined {
         const c = this.center()
         const sign = this.o.side === 'left' ? 1 : -1
         const room = innerHeight - ORB / 2 - 12 - c.y
         const edge = (sign > 0 ? c.x : innerWidth - c.x) - ORB / 2 - 6
-        const radius = (k: number) => CROSS + 4 + (GAP + 4) * k
+        const radius = (k: number) => CROSS + 4 + GAP * k
         if (room < CROSS - 8 || edge < radius(rows.length - 1)) return
         this.near = true
         return rows.flatMap((row, k) => {
             const r = radius(k)
+            const middle = Math.PI - ((GAP / radius(0)) * (rows[0].length - 1)) / 2
+            const step = (k ? GAP + 8 : GAP) / r
             return row.map((_, i): [number, number] => {
-                const a = Math.PI - (GAP / r) * i
+                const a = middle + step * ((row.length - 1) / 2 - i)
                 return [c.x + Math.cos(a) * r * sign, c.y - Math.sin(a) * r]
             })
         })
