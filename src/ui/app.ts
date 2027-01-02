@@ -1304,7 +1304,8 @@ export class App {
     }
     // ---- editing together ---------------------------------------------------
 
-    private async openLive(room: string) {
+    async openLive(room: string) {
+        if (this.live || this.liveState === 'joining') return
         const again = this.session.live?.room === room
         if (!again && this.editor.dirty && !(await ask(t('web_live_unsaved'), t('web_live_join'), t('web_link_later')))) return setAddress('live')
         if (!again && !settings.liveName) this.setLiveName(await askText(t('web_live_name_ask'), t('web_live_person'), t('web_live_join'), t('web_live_name_skip')))

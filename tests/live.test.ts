@@ -3,7 +3,7 @@ import { Editor, Tool } from '../src/editor/editor'
 import type { Mod } from '../src/editor/mods'
 import { applyChange, diff, pack, unpack } from '../src/live/change'
 import { Entry, LiveDoc } from '../src/live/doc'
-import { Visits } from '../src/live/session'
+import { roomOf, Visits } from '../src/live/session'
 import { readLevel } from '../src/model/read'
 import { isGrouped, newScore, Note, Obj, Score } from '../src/model/types'
 import { writeLevel } from '../src/model/write'
@@ -283,6 +283,12 @@ describe('editing together', () => {
         same(game)
         expect(taps(b).length).toBe(1)
     })
+})
+
+it('finds the room in an invite link', () => {
+    const room = 'Ab_-'.repeat(5) + 'xy'
+    for (const s of [`https://a.example/?live=${room}`, ` http://localhost:5199/x/?level=1&live=${room}#a\n`, room]) expect(roomOf(s)).toBe(room)
+    for (const s of ['', 'hello', `https://a.example/?live=${room}z`, `https://a.example/${room}`, '?live=short']) expect(roomOf(s)).toBe(undefined)
 })
 
 describe('the chart from before someone came', () => {

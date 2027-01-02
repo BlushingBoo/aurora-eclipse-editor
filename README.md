@@ -59,7 +59,7 @@ Sonolus servers do not let other websites read them, so the editor fetches level
 
 ## Edit together
 
-Up to eight people can edit one chart at the same time ("Edit together" in the menu at the top left). Whoever has the invite link, `?live=…`, can edit. The same menu holds all settings for it.
+Up to eight people can edit one chart at the same time ("Edit together" in the menu at the top left). Whoever has the invite link, `?live=…`, can edit, by opening it or by pasting it into that menu. The same menu holds all settings for it.
 
 - [api/live.js](api/live.js) keeps the shared charts in a Postgres database, which it finds through `DATABASE_URL`. `cursor-app.json` asks the host for one. The tables make themselves. `npm run dev` and `npm run preview` use a database in memory instead.
 - There are no open connections. Each browser asks for news over plain HTTP: about once a second (0.2 to 2 seconds, as everyone likes) while someone else is there and something happens, every 3 seconds when nothing does, every 6 seconds when alone for a while, and every 10 seconds from a tab in the background.

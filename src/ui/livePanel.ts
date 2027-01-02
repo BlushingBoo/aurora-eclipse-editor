@@ -1,8 +1,8 @@
 import { t } from '../i18n'
-import { COLORS, liveTexts } from '../live/session'
+import { COLORS, liveTexts, roomOf } from '../live/session'
 import { settings } from '../store/settings'
 import type { App } from './app'
-import { button, h, icon, iconButton, toast } from './dom'
+import { button, entry, h, icon, iconButton, toast } from './dom'
 import { check, field, heading, percent, slider, text } from './panels'
 
 /** The panel does not change while something in it has the focus, so a slider lets go of that along with the finger. */
@@ -20,6 +20,23 @@ const liveSettings = (app: App): Node[] => [
     field(t('web_chat_opacity'), letsGo(slider(settings.chatOpacity, 0, 1, 0.05, (v) => app.setChatOpacity(v), percent))),
 ]
 
+/** Kept while the panel is drawn anew, so a failed try can be repeated. */
+let typed = ''
+const joinRow = (app: App) => {
+    const link = entry({ value: typed, placeholder: t('web_live_link'), aria: { label: t('web_live_link') }, inputMode: 'url', autocapitalize: 'off', oninput: () => void (typed = link.value) })
+    const join = () => {
+        const room = roomOf(link.value)
+        if (!room) return toast(t('web_live_link_bad'), true)
+        void app.openLive(room).then(() => app.live && (typed = ''))
+    }
+    link.addEventListener('keydown', (e) => {
+        if (!e.isComposing && e.key === 'Enter') join()
+    })
+    const go = button(t('web_live_join'), join)
+    go.disabled = app.liveState === 'joining'
+    return h('div', { className: 'row' }, link, go)
+}
+
 /** "Edit together": invites others to the open chart, shows who is there and holds all settings for that. */
 export const livePanel = (app: App): Node[] => {
     const { live, liveState } = app
@@ -27,7 +44,7 @@ export const livePanel = (app: App): Node[] => {
         const wrong = liveTexts[liveState]
         const start = button(t(liveState === 'joining' ? 'web_live_joining' : 'web_live_start'), () => void app.startLive(), 'primary')
         start.disabled = liveState === 'joining'
-        return [h('p', { className: 'hint' }, t('web_live_hint')), start, ...(wrong ? [h('p', { className: 'hint warn' }, t(wrong))] : []), h('p', { className: 'hint' }, t('web_live_song_hint')), ...liveSettings(app)]
+        return [h('p', { className: 'hint' }, t('web_live_hint')), start, ...(wrong ? [h('p', { className: 'hint warn' }, t(wrong))] : []), heading(t('web_live_join_other')), joinRow(app), h('p', { className: 'hint' }, t('web_live_song_hint')), ...liveSettings(app)]
     }
     const link = app.liveLink!
     const address = h('p', { className: 'hint', style: 'user-select:all;overflow-wrap:anywhere', hidden: true }, link)

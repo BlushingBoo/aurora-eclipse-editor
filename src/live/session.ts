@@ -77,6 +77,9 @@ const encode = async (p: Packed) => {
 }
 const decode = async (s: string) => JSON.parse(await gunzip(new Blob([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))]))) as Packed
 
+/** The room that an invite link leads to, wherever the editor is hosted. Its bare id will do too. */
+export const roomOf = (link: string) => /(?:[?&]live=|^)([\w-]{22})(?![\w-])/.exec(link.trim())?.[1]
+
 export type LiveState = 'off' | 'joining' | 'on' | LiveError['why']
 export const liveTexts: Partial<Record<LiveState, string>> = { gone: 'web_live_gone', full: 'web_live_full', kicked: 'web_live_kicked', database: 'web_live_database', offline: 'web_live_failed', other: 'web_live_failed' }
 
