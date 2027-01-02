@@ -1,5 +1,5 @@
 import { Editor, PickMode } from '../editor/editor'
-import { applyMod, giveSounds, Mod, STEPPING_MODS } from '../editor/mods'
+import { applyMod, giveSounds, Mod, RESET_MODS, STEPPING_MODS } from '../editor/mods'
 import { isGrouped, isTiming, NewObj, Note, Obj, Score } from '../model/types'
 import { settings } from '../store/settings'
 import { Press, watchPresses } from '../ui/fingers'
@@ -56,7 +56,7 @@ const HEAR_AFTER = 110
  * which the next drag races through the whole chart, as do three fingers. Nothing is
  * committed before the finger lifts, so a second finger can still turn the
  * gesture into a scroll without leaving a note behind. While something is active that
- * selects, a box can begin on a gutter too, and a second finger on the other gutter
+ * selects or resets, a box can begin on a gutter too, and a second finger on the other gutter
  * scrolls without ending the box.
  */
 export class TimelineInput {
@@ -225,9 +225,10 @@ export class TimelineInput {
         if (this.ctrl) return box ? 'add' : 'toggle'
         return PICKS.find(([m]) => mods.has(m))?.[1]
     }
-    /** Any choice of the selection button is active, with deleting and resetting, or that button is held. */
+    /** Something is active for what is already there: any choice of the selection button, that button itself or the reset of another one. */
     private get selecting() {
-        return this.editor.selectHeld || this.editor.picking || !!this.pickMode(true)
+        const { editor } = this
+        return editor.selectHeld || editor.picking || !!this.pickMode(true) || [...editor.mods].some((m) => RESET_MODS.has(m))
     }
     private beginBox(p: Finger) {
         const t = this.view.tickAt(this.start.y)
