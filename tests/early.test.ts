@@ -28,7 +28,7 @@ test('resetting the flick or the subtyping leaves the rest of the note alone', (
     }
 })
 
-test('the subtyping reset also covers what is special about modifiers, but not comments', () => {
+test('the values reset, not the subtyping one, covers what is special about modifiers, but not comments', () => {
     const e = new Editor()
     const kinds = { speed: { ease: false, add: false }, skip: { product: false, late: false }, nhider: { ease: false, mult: false } }
     for (const [tool, plain] of Object.entries(kinds)) {
@@ -37,6 +37,8 @@ test('the subtyping reset also covers what is special about modifiers, but not c
         const before = e.score.objs.get(id)!
         expect(before).not.toMatchObject(plain)
         e.apply([id], ['tick-none'])
+        expect(e.score.objs.get(id)).toEqual(before)
+        e.apply([id], ['plain-none'])
         expect(e.score.objs.get(id)).toEqual({ ...before, ...plain })
     }
 })
