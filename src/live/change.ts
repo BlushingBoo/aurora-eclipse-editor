@@ -12,7 +12,7 @@
  */
 import { arrangeHold, keepSkipsInside } from '../editor/draft'
 import { Timing } from '../model/tempo'
-import { byTickLane, GroupedObj, Hold, isGrouped, Layer, Note, Obj, Score } from '../model/types'
+import { byTickLane, GroupedObj, Hold, isGrouped, Layer, Note, Obj, OTHER_ID_BASE, Score } from '../model/types'
 
 type Fields = Record<string, unknown>
 /** An object whose `layer` is the key of the layer, since numbers shift when layers come and go. */
@@ -42,6 +42,8 @@ export interface Change {
     life?: number
     offset?: number
     song?: Song
+    /** Another chart was opened for everyone. The rest of the change turns the old one into it; no song here means that it has none. */
+    chart?: { name: string }
     layers?: {
         add?: { key: string; name: string; speed: string }[]
         set?: [key: string, fields: { name?: string; speed?: string }][]
@@ -302,6 +304,31 @@ const mendTiming = (before: Score, objs: Map<number, Obj>, touched: Set<number>,
         const tick = timing.measureToTick(o.measure)
         if (tick !== o.tick) objs.set(o.id, { ...o, tick })
     }
+}
+
+/** Ids this far beyond the last one are left to edits that others are just making. */
+const ROOM_FOR_OTHERS = 4096
+/**
+ * Turns a chart into quite another one. No object keeps its id, so an edit that was meant for the
+ * old chart and comes late finds nothing to change.
+ */
+export const replaceAll = (now: Score, then: Score): Change => {
+    const first = (notes: boolean) => [...now.objs.keys()].reduce((m, id) => (id < OTHER_ID_BASE === notes ? Math.max(m, id) : m), notes ? 0 : OTHER_ID_BASE) + ROOM_FOR_OTHERS
+    let [note, other] = [first(true), first(false)]
+    const ids = new Map([...then.objs.keys()].sort((a, b) => a - b).map((id) => [id, id < OTHER_ID_BASE ? note++ : other++]))
+    const to = (id: number) => ids.get(id)!
+    // Layers of the same name go on, as two of that name cannot be there for a moment
+    const keys = new Set(now.layers.map((l) => l.key))
+    let n = 0
+    const fresh = () => {
+        while (keys.has('n' + n)) n++
+        keys.add('n' + n)
+        return 'n' + n
+    }
+    const layers = then.layers.map((l) => ({ ...l, key: now.layers.find((x) => x.name === l.name)?.key ?? fresh() }))
+    const objs = new Map([...then.objs.values()].map((o) => [to(o.id), { ...o, id: to(o.id), ...(o.kind === 'note' && o.hold ? { hold: to(o.hold) } : {}) } as Obj]))
+    const holds = new Map([...then.holds].map(([id, h]) => [to(id), { start: to(h.start), mids: h.mids.map(to), end: to(h.end) }]))
+    return diff(now, { ...then, layers, objs, holds }) ?? {}
 }
 
 /** A whole chart as plain data, for those who join. */

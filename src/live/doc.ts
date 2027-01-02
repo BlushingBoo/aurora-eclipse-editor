@@ -1,6 +1,6 @@
 import { Ids, SLOTS } from '../editor/draft'
 import { OTHER_ID_BASE, Score } from '../model/types'
-import { applyChange, Change, diff, Said, Song } from './change'
+import { applyChange, Change, diff, replaceAll, Said, Song } from './change'
 
 export interface Entry {
     id: string
@@ -56,6 +56,33 @@ export class LiveDoc {
     setSong(song: Song) {
         this.send({ song })
     }
+    /** Opens another chart for everyone. Gives it with the ids that it has got here. */
+    replace(next: Score, name: string, song?: Song) {
+        this.send({ ...replaceAll(this.view(), next), song, chart: { name } })
+        return this.view()
+    }
+    /** The edit that brought the chart that is open now, if it is not the first one. */
+    get chart() {
+        return this.waiting.findLast((w) => w.change.chart)?.id ?? this.agreedChart
+    }
+    private agreedChart?: string
+    /** Someone else opened this one since `takeNewChart` was last asked. */
+    private newChart?: { name: string }
+    takeNewChart() {
+        const { newChart } = this
+        this.newChart = undefined
+        return newChart
+    }
+    /** Edits of the old chart have no place in the new one. */
+    dropWaiting() {
+        this.waiting.splice(0, Infinity, ...this.waiting.filter((w) => w.change.chat))
+    }
+    private forgetBefore() {
+        this.before.clear()
+        this.allNew = true
+    }
+    /** No edit from before this page came is left in the chart. */
+    private allNew = false
     say(said: Said) {
         this.send({ chat: said })
     }
@@ -80,16 +107,27 @@ export class LiveDoc {
             if (this.seen.has(e.id)) continue
             this.seen.add(e.id)
             const { chat } = e.change
-            this.noteBefore(e)
             if (chat) {
+                this.noteBefore(e)
                 const at = this.waiting.findIndex((w) => w.id === e.id)
                 if (at >= 0) this.waiting.splice(at, 1)
                 this.chat = [...this.chat, line(e.id, chat, at >= 0)].slice(-LINES)
                 continue
             }
-            this.agreed = attempt(this.agreed, e.change)
-            this.agreedSong = e.change.song ?? this.agreedSong
             const mine = this.waiting.findIndex((w) => w.id === e.id)
+            const { chart } = e.change
+            if (!chart) this.noteBefore(e)
+            this.agreed = attempt(this.agreed, e.change)
+            this.agreedSong = chart ? e.change.song : (e.change.song ?? this.agreedSong)
+            if (chart) {
+                this.agreedChart = e.id
+                this.forgetBefore()
+            }
+            // While replaying it may be one that was here already
+            if (chart && mine < 0 && !this.replaying) {
+                this.dropWaiting()
+                this.newChart = { name: String(chart.name ?? '').slice(0, 200) }
+            }
             if (mine >= 0) this.waiting.splice(mine, 1)
             else others = true
         }
@@ -99,7 +137,7 @@ export class LiveDoc {
         const at = id.lastIndexOf(':')
         const who = id.slice(0, at)
         if (who === this.me || this.before.has(who)) return
-        if (id.slice(at + 1) !== '1' && !this.talked.has(who)) this.before.set(who, undefined)
+        if (id.slice(at + 1) !== '1' && !this.talked.has(who) && !this.allNew) this.before.set(who, undefined)
         // Words change nothing, so the first edit is still to come
         else if (change.chat) this.talked.add(who)
         else this.before.set(who, { score: this.agreed, at: this.replaying ? 0 : Date.now() })
@@ -110,7 +148,8 @@ export class LiveDoc {
         return this.waiting.reduce((s, w) => attempt(s, w.change), this.agreed)
     }
     get song() {
-        return this.waiting.findLast((w) => w.change.song)?.change.song ?? this.agreedSong
+        const last = this.waiting.findLast((w) => w.change.song || w.change.chart)
+        return last ? last.change.song : this.agreedSong
     }
 }
 /** An edit that makes no sense is left out. As that goes for everyone, all still have the same chart. */

@@ -113,6 +113,13 @@ describe('the host', () => {
         expect(r.entries.map((e: { change: unknown }) => e.change)).toEqual([{ life: 5 }, { song: song('y') }])
         expect(JSON.stringify(r)).not.toContain('key-')
     })
+    it('alone can open another chart, which those who come later get the name of', async () => {
+        await ben.sync({ entries: [{ id: 'b:2', change: { life: 6, chart: { name: 'Mine' } } }] })
+        await anna.sync({ entries: [{ id: 'a:2', change: { life: 7, chart: { name: 'Next' } } }] })
+        expect((await cleo.sync()).entries.slice(-2).map((e: { change: unknown }) => e.change)).toEqual([{ life: 6 }, { life: 7, chart: { name: 'Next' } }])
+        expect((await person('eve', '5.5.5.5').call('join')).name).toBe('Next')
+        await call({ op: 'leave', room, me: id('eve'), key: id('key-eve') })
+    })
     it('cannot be played by someone who only knows the name', async () => {
         for (const op of ['host', 'kick']) {
             expect(await ben.call(op, { whom: cleo.me })).toMatchObject({ status: 403 })

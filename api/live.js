@@ -142,11 +142,11 @@ const append = async (db, room, entries) => {
 }
 const areEntries = (list) => Array.isArray(list) && list.length <= PAGE && list.every((e) => isText(e?.id, 80) && e.change && typeof e.change === 'object')
 
-/** The song is the host's. An edit keeps its place even without one, as its sender waits for it to come back. */
-const withoutSongs = (entries) =>
+/** The song is the host's, and so is which chart it is. An edit keeps its place even without one, as its sender waits for it to come back. */
+const forGuests = (entries) =>
     entries.map((e) => {
-        if (!('song' in e.change)) return e
-        const { song, ...change } = e.change
+        if (!('song' in e.change) && !('chart' in e.change)) return e
+        const { song, chart, ...change } = e.change
         return { id: e.id, change }
     })
 /** Who is there, and who of them is the host. Someone else takes over from one who left for good. */
@@ -198,7 +198,10 @@ const OPS = {
              where p.room = $1 and p.me = $2 and coalesce(p.who, p.me) = $4 and r.id = p.room returning r.host = $4 as host`, [room, me, place, who])
         // Away for so long that the place went to someone else, or sent away
         if (!mine.rows.length) throw new Refusal(410, 'left')
-        await append(db, room, mine.rows[0].host ? entries : withoutSongs(entries))
+        await append(db, room, mine.rows[0].host ? entries : forGuests(entries))
+        // For whoever joins from now on
+        const name = entries.findLast((e) => e.change.chart)?.change.chart.name
+        if (mine.rows[0].host && isText(name, 200)) await db.query('update live_rooms set name = $2 where id = $1', [room, name])
         for (const m of mail) {
             need(isId(m?.to) && isText(m.body, 40_000))
             await db.query('insert into live_mail (room, whom, sender, body) values ($1, $2, $3, $4)', [room, m.to, me, m.body])
@@ -237,7 +240,7 @@ const OPS = {
             `delete from live_people p using live_rooms r where p.room = $1 and p.me = $2 and coalesce(p.who, p.me) = $3 and r.id = p.room returning r.host = $3 as host`, [room, me, who])
         if (!rows.length) return {}
         const { host } = rows[0]
-        await append(db, room, host ? entries : withoutSongs(entries))
+        await append(db, room, host ? entries : forGuests(entries))
         // Without a key nobody would be recognized when coming back
         if (host) await db.query(bye || !key ? 'update live_rooms set host = null, host_left = null where id = $1' : 'update live_rooms set host_left = now() where id = $1', [room])
         return {}

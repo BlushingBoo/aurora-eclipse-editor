@@ -86,13 +86,14 @@ export interface LiveHooks {
     every: () => number
     /** True in the middle of a gesture, when the chart must not change underneath. */
     busy: () => boolean
-    adopt: (score: Score) => void
+    /** `chart`: the host has opened another one. */
+    adopt: (score: Score, chart?: { name: string }) => void
     /** Someone came, went or moved, or the connection changed. */
     changed: () => void
     /** Messages came, or one's own reached the server. */
     chat: () => void
-    /** The chart has got a song, maybe one that is missing here. */
-    song: (song: Song) => void
+    /** The chart has got a song, maybe one that is missing here, or has none any more. */
+    song: (song?: Song) => void
     songFile: (id: string) => Promise<Blob | undefined>
     gotSong: (song: Song, file: Blob) => void
     ended: (why: LiveError['why']) => void
@@ -199,8 +200,11 @@ export class LiveSession {
         session.host = true
         return session
     }
-    /** `unsent` are edits from before a reload that may not have reached the server. */
-    static async join(room: string, unsent: Entry[], hooks: LiveHooks, kept?: Kept) {
+    /**
+     * `unsent` are edits from before a reload that may not have reached the server. `chart` tells which one they belong to.
+     * Gives `other` if the host has opened another chart since.
+     */
+    static async join(room: string, unsent: Entry[], hooks: LiveHooks, kept?: Kept, chart?: string) {
         const [me, key] = [newId(16), keyFor(room)]
         const r = await call<{ slot: number; name: string; doc: string; seq: number }>({ op: 'join', room, me, key })
         const packed = await decode(r.doc)
@@ -211,7 +215,10 @@ export class LiveSession {
         let last = Infinity
         while (session.seq < last) last = (await session.exchange()).last
         session.doc.replaying = false
-        return { session, name: r.name, score: session.doc.view() }
+        const now = session.doc.chart
+        const other = !!now && now !== chart
+        if (other) session.doc.dropWaiting()
+        return { session, name: r.name, score: session.doc.view(), other }
     }
     private static make(room: string, me: string, key: string, slot: number, seq: number, score: Score, song: Song | undefined, unsent: Entry[], hooks: LiveHooks) {
         const doc = new LiveDoc(score, song, slot, me, () => session.acted(session.sendAfter))
@@ -301,7 +308,8 @@ export class LiveSession {
         // Not too much at a time, since a server refuses what is too big
         const entries: Entry[] = []
         let size = 0
-        for (const w of this.doc.waiting.slice(0, 100)) {
+        // What is left from before a reload waits until it is clear that it still fits
+        for (const w of this.doc.replaying ? [] : this.doc.waiting.slice(0, 100)) {
             size += JSON.stringify(w).length
             if (entries.length && size > 1_500_000) break
             entries.push(w)
@@ -334,13 +342,13 @@ export class LiveSession {
         const next = this.doc.receive(news)
         if (!this.running) return
         if (news.some((e) => e.change.chat)) this.hooks.chat()
-        if (next) this.hooks.adopt(next)
+        if (next) this.hooks.adopt(next, this.doc.takeNewChart())
         this.noteSong()
     }
     private noteSong() {
         const { song } = this.doc
-        if (!song || song.id === this.lastSong) return
-        this.lastSong = song.id
+        if ((song?.id ?? '') === this.lastSong) return
+        this.lastSong = song?.id ?? ''
         this.hooks.song(song)
     }
     /** Asks someone who has it for the song. */

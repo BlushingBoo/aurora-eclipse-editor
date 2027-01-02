@@ -5,7 +5,7 @@ import { glyph, GlyphName } from './glyphs'
 import { t } from '../i18n'
 import { writeLevel } from '../model/write'
 import { gzip } from '../model/entities'
-import { isGrouped, newScore, ofKind } from '../model/types'
+import { isGrouped, newScore, ofKind, Score } from '../model/types'
 import { drawBackdrop } from '../preview/backdrop'
 import { PREVIEW_ASSETS, forgetTints, Stage } from '../preview/stage'
 import { download, library, SavedFile, Session } from '../store/library'
@@ -67,6 +67,7 @@ interface Action {
     run: () => void
 }
 
+const NO_SONG: Partial<Session> = { musicId: undefined, musicName: undefined, originalId: undefined, originalName: undefined, originalShift: undefined, cut: undefined }
 /** A text with someone's name in it. */
 const named = (key: string, name: string) => t(key).replace('{name}', () => name)
 /** Puts something into the page's address, or takes it out. */
@@ -1111,7 +1112,7 @@ export class App {
         if (this.input.busy) return this.touchSession()
         try {
             const chart = await gzip(JSON.stringify(writeLevel(editor.score, settings.density)))
-            const live = this.live && { room: this.live.room, unsent: [...this.live.doc.waiting], chat: this.live.doc.lines.filter((l) => !l.waiting) }
+            const live = this.live && { room: this.live.room, unsent: [...this.live.doc.waiting], chart: this.live.doc.chart, chat: this.live.doc.lines.filter((l) => !l.waiting) }
             this.session = { ...this.session, live: live ?? this.session.live, name: editor.fileName, time: Date.now(), chart, dirty: editor.dirty, cursor: Math.round(editor.cursor) }
             await library.saveSession(this.session)
             const visits = this.live?.visits
@@ -1141,19 +1142,35 @@ export class App {
     /** Keeps the chart that is about to be replaced. */
     private async shelve() {
         this.pause()
-        if (this.live) {
+        // A host takes everyone along
+        if (this.live && !this.live.host) {
             void this.leaveLive()
             toast(t('web_live_left'))
         }
         if (this.editor.score.objs.size > 2 || this.session.musicId) await library.addRecent({ ...this.saved(await this.editor.save()), dirty: this.editor.dirty }).catch(() => undefined)
     }
+    /** From when a host begins to open another chart until the others get it, nothing of the old one may come in between. */
+    private swapping = false
+    /** The chart that was just opened becomes the one that everyone edits. */
+    private shareChart() {
+        const { live, editor, session } = this
+        if (!live) return
+        const { dirty, fileName } = editor
+        editor.load(live.doc.replace(editor.score, this.base(), session.musicId ? { id: session.musicId, name: session.musicName ?? '' } : undefined), fileName)
+        editor.live = live.doc
+        editor.dirty = dirty
+        if (live.people.length) toast(t('web_live_chart_all'))
+        this.showLive()
+    }
     async newChart() {
+        const asked = !!this.live && !this.live.host
         if (!(await this.mayLeave())) return
-        if (!this.live && this.editor.dirty && !(await ask(t('web_unsaved_new'), t('new'), t('cancel')))) return
+        if (!asked && this.editor.dirty && !(await ask(t('web_unsaved_new'), t('new'), t('cancel')))) return
         await this.shelve()
         await this.setSong(undefined)
         this.session = { name: '', time: 0, chart: new Blob(), dirty: false, cursor: 0 }
         this.editor.load(newScore(), '')
+        this.shareChart()
         this.view.scrollTo(0)
         this.closePanel()
     }
@@ -1165,6 +1182,14 @@ export class App {
     private async loadChart(f: Blob, name: string, song?: SavedFile) {
         if (!(await this.mayLeave())) return false
         await this.shelve()
+        this.swapping = true
+        try {
+            return await this.takeChart(f, name, song)
+        } finally {
+            this.swapping = false
+        }
+    }
+    private async takeChart(f: Blob, name: string, song?: SavedFile) {
         try {
             if (await this.editor.open(f, name.trim().replace(/(_autosave)?\.gz$|\.json$/i, '') + '.gz')) toast(t('web_old_editor'))
         } catch (e) {
@@ -1178,6 +1203,7 @@ export class App {
         this.session = { name: this.editor.fileName, time: 0, chart: f, dirty: this.editor.dirty, cursor: 0, musicId: known?.musicId, musicName: known?.musicName }
         const music = known?.musicId && (await library.music(known.musicId))
         if (!music) this.session.musicId = this.session.musicName = undefined
+        this.shareChart()
         await this.setSong(music || undefined)
         this.view.scrollTo(0)
         this.closePanel()
@@ -1311,19 +1337,22 @@ export class App {
         this.setLive('joining')
         if (!again) this.openPanel('live')
         try {
-            const { session: live, name, score } = await LiveSession.join(room, unsent, this.liveHooks(), again ? await library.visits(room).catch(() => undefined) : undefined)
+            const { session: live, name, score, other } = await LiveSession.join(room, unsent, this.liveHooks(), again ? await library.visits(room).catch(() => undefined) : undefined, again ? this.session.live?.chart : undefined)
             if (!again) {
                 await this.shelve()
                 await this.setSong(undefined)
                 if (returnLook()) this.dropBackground()
                 this.session = { name: '', time: 0, chart: new Blob(), dirty: true, cursor: 0 }
             }
+            // It happened while this page was away
+            const old = again && other ? this.openNow : undefined
             const { cursor } = this.editor
             this.editor.load(score, name.replace(/\.gz$/i, '') + '.gz')
             this.editor.dirty = true
-            if (again) this.editor.setCursor(cursor)
+            if (again && !old) this.editor.setCursor(cursor)
             else this.view.scrollTo(0)
             this.goLive(live)
+            if (old) void this.offerOld(old, this.base())
             if (!again) this.closePanel()
             toast(t('web_live_joined'))
         } catch (e) {
@@ -1376,9 +1405,29 @@ export class App {
         }
         return true
     }
-    /** Whatever replaces the whole chart ends editing together. */
+    /** Opening another chart takes everyone along if the host does it. Anyone else leaves for that. */
     async mayLeave() {
-        return !this.live || ask(t('web_live_leave_ask') + (this.live.host && this.live.people.length ? ' ' + t('web_live_leave_host') : ''), t('web_live_go_on'), t('cancel'))
+        return !this.live || this.live.host || ask(t('web_live_leave_ask'), t('web_live_go_on'), t('cancel'))
+    }
+    /** The host has opened another chart. The one from before is kept, and can be downloaded as well. */
+    private async offerOld(old: { score: Score; file: SavedFile; dirty: boolean }, name: string) {
+        if (old.score.objs.size <= 2) return toast(named('web_live_chart_to', name))
+        try {
+            const file = { ...old.file, time: Date.now(), chart: await gzip(JSON.stringify(writeLevel(old.score, settings.density))) }
+            await library.addRecent({ ...file, dirty: old.dirty }).catch(() => undefined)
+            // One after the other, if the host opens several
+            const text = named('web_live_chart_new', name).replace('{old}', () => file.name.replace(/\.gz$/, ''))
+            const before = this.offers
+            await (this.offers = before.then(async () => {
+                if (await ask(text, t('web_save_chart'), t('web_live_chart_skip'))) download(file.chart, file.name)
+            }))
+        } catch (e) {
+            console.warn('The old chart', e)
+        }
+    }
+    private offers = Promise.resolve()
+    private get openNow() {
+        return { score: this.editor.score, file: this.saved(new Blob()), dirty: this.editor.dirty }
     }
     async makeHost(p: Person) {
         const { live } = this
@@ -1438,8 +1487,20 @@ export class App {
                 layer: this.editor.score.layers[this.editor.layer]?.key ?? '', song: this.session.musicId,
             }),
             every: () => settings.liveEvery,
-            busy: () => this.input.busy,
-            adopt: (score) => this.editor.adopt(score),
+            busy: () => this.input.busy || this.swapping,
+            adopt: (score, chart) => {
+                const { editor, live } = this
+                if (!chart || !live) return editor.adopt(score)
+                const old = this.openNow
+                this.pause()
+                this.input.cancel()
+                editor.load(score, chart.name.replace(/\.gz$/i, '') + '.gz')
+                editor.live = live.doc
+                editor.dirty = true
+                this.view.scrollTo(0)
+                this.touchSession()
+                void this.offerOld(old, this.base())
+            },
             changed: () => this.showLive(),
             chat: () => (this.chat.update(), this.touchSession()),
             song: (song) => void this.wantSong(song),
@@ -1450,6 +1511,7 @@ export class App {
                 if (!live) return
                 this.live = this.editor.live = undefined
                 // The server let go of the place in the meantime. The chart is still there, and so are one's edits
+                if (this.session.live) this.session.live.chart = live.doc.chart
                 if (why === 'left') return void this.joinLive(live.room, live.doc.waiting)
                 this.session.live = undefined
                 setAddress('live')
@@ -1464,9 +1526,16 @@ export class App {
     }
     /** A file that was opened here because the shared song could not be sent. */
     private ownSong = false
-    private async wantSong(song: Song) {
+    private async wantSong(song?: Song) {
         this.ownSong = false
         this.songAsked.clear()
+        if (!song) {
+            if (!this.session.musicId) return
+            Object.assign(this.session, NO_SONG)
+            await this.setSong(undefined)
+            this.editor.emit('file')
+            return this.showLive()
+        }
         if (song.id === this.session.musicId) return
         const file = await library.music(song.id)
         if (file) return this.keepSong(song, file)
@@ -1497,7 +1566,7 @@ export class App {
         } finally {
             this.songOpening = false
         }
-        Object.assign(this.session, { musicId: song.id, musicName: song.name, originalId: undefined, originalName: undefined, originalShift: undefined, cut: undefined })
+        Object.assign(this.session, { ...NO_SONG, musicId: song.id, musicName: song.name })
         await library.addMusic(file, song.name).catch(() => void toast(t('web_storage_full'), true))
         this.editor.emit('file')
         this.showLive()

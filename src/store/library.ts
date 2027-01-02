@@ -22,7 +22,7 @@ export interface Session extends SavedFile {
     /** How far the cut moved the music offset, in ms. */
     originalShift?: number
     /** The shared chart this is, with the edits that the server has not confirmed. */
-    live?: { room: string; unsent: Entry[]; chat?: ChatLine[] }
+    live?: { room: string; unsent: Entry[]; chat?: ChatLine[]; chart?: string }
 }
 export interface Preset {
     id: string

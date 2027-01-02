@@ -315,6 +315,41 @@ describe('the chart from before someone came', () => {
         settle()
         for (const p of all) expect(taps(p.editor.score)).toEqual([1440, 1920])
     })
+    it('is another one once the host opens another chart', () => {
+        for (let seed = 1; seed <= 20; seed++) {
+            const { all, settle, send, fetch } = room(readLevel(writeLevel(randomChart(seed))), 3)
+            const [host, a, b] = all
+            tap(a.editor, 480)
+            settle()
+            const next = readLevel(writeLevel(randomChart(seed + 100)))
+            // Edits that are still on their way must not end up in the new chart
+            a.editor.selectAll()
+            a.editor.remove()
+            send(b)
+            host.editor.score = host.doc.replace(next, 'Next', { id: 's', name: 's' })
+            send(host)
+            send(a)
+            b.editor.selectAll()
+            b.editor.flip()
+            for (const p of all) fetch(p)
+            expect([a, b].map((p) => p.doc.takeNewChart())).toEqual([{ name: 'Next' }, { name: 'Next' }])
+            expect(host.doc.takeNewChart()).toBe(undefined)
+            expect(b.doc.waiting).toEqual([])
+            settle()
+            for (const p of all) {
+                alike(p.doc.view(), host.doc.view())
+                sound(p.doc.view())
+                expect(p.doc.song?.id).toBe('s')
+            }
+            // The same chart as the one that was opened, whatever the ids
+            expect(writeLevel(host.doc.view()).entities.length).toBe(writeLevel(next).entities.length)
+            const shape = (s: Score) => [...s.objs.values()].map((o) => JSON.stringify({ ...o, id: 0, hold: 0, layer: isGrouped(o) ? s.layers[o.layer].name : '' })).sort()
+            expect(shape(host.doc.view())).toEqual(shape(next))
+            tap(b.editor, 960)
+            settle()
+            expect(shape(host.doc.before.get('p2')!.score)).toEqual(shape(next))
+        }
+    })
     it('is unknown for those who had begun earlier', () => {
         const doc = new LiveDoc(newScore(), undefined, 0, 'me', () => {})
         doc.receive([{ id: 'a:7', change: { life: 3 } }, { id: 'b:1', change: { life: 4 } }, { id: 'me:1', change: { life: 5 } }])
