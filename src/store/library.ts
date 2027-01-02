@@ -1,5 +1,6 @@
 import type { Clip } from '../editor/clip'
 import type { ChatLine, Entry } from '../live/doc'
+import type { Kept } from '../live/session'
 import { db } from './db'
 
 export interface SavedFile {
@@ -32,6 +33,8 @@ export interface HistoryClip {
     time: number
     pinned: boolean
     clip: Clip
+    /** What it looked like in the chart. */
+    picture?: Blob
 }
 
 const MAX_RECENT = 10
@@ -79,12 +82,20 @@ export const library = {
         for (const k of await db.keys('music')) if (!used.has(k)) await db.del('music', k)
     },
 
+    /** What the shared chart was like before each of the others came. */
+    visits: async (room: string) => {
+        const v = await db.get<Kept & { room: string }>('kv', 'visits')
+        return v?.room === room ? v : undefined
+    },
+    keepVisits: (room: string, kept: Kept) => db.set('kv', 'visits', { room, ...kept }),
+
     presets: async () => (await db.get<Preset[]>('kv', 'presets')) ?? [],
     setPresets: (p: Preset[]) => db.set('kv', 'presets', p),
+    addPreset: async (name: string, clip: Clip) => library.setPresets([...(await library.presets()), { id: String(Date.now()), name, clip }]),
     clips: async () => (await db.get<HistoryClip[]>('kv', 'clips')) ?? [],
     setClips: (c: HistoryClip[]) => db.set('kv', 'clips', c),
-    addClip: async (clip: Clip) => {
-        const all = [{ time: Date.now(), pinned: false, clip }, ...(await library.clips())]
+    addClip: async (clip: Clip, picture?: Blob) => {
+        const all = [{ time: Date.now(), pinned: false, clip, picture }, ...(await library.clips())]
         let free = MAX_CLIPS
         await library.setClips(all.filter((c) => c.pinned || free-- > 0))
     },

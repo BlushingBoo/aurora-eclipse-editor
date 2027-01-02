@@ -127,6 +127,11 @@ export class Editor {
         this.live?.local(base, next)
         this.emit('file')
     }
+    /** Goes back to how the chart was at some time. Layers stay hidden or not, as that is only for oneself. */
+    restore(label: string, then: Score) {
+        const layers = then.layers.map((l) => ({ ...l, hidden: this.score.layers.find((x) => x.key === l.key)?.hidden ?? false }))
+        if (!sameScore(this.score, { ...then, layers })) this.commit(label, this.score, { ...then, layers })
+    }
     /** Shows a score without recording it, e.g. in the middle of a drag. */
     show(next: Score) {
         this.score = next

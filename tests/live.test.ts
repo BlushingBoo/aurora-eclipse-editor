@@ -3,6 +3,7 @@ import { Editor, Tool } from '../src/editor/editor'
 import type { Mod } from '../src/editor/mods'
 import { applyChange, diff, pack, unpack } from '../src/live/change'
 import { Entry, LiveDoc } from '../src/live/doc'
+import { Visits } from '../src/live/session'
 import { readLevel } from '../src/model/read'
 import { isGrouped, newScore, Note, Obj, Score } from '../src/model/types'
 import { writeLevel } from '../src/model/write'
@@ -281,5 +282,60 @@ describe('editing together', () => {
         b.selectAll()
         same(game)
         expect(taps(b).length).toBe(1)
+    })
+})
+
+describe('the chart from before someone came', () => {
+    const tap = (e: Editor, tick: number) => void e.edit('Tap', (d) => void d.add({ ...note, tick }))
+    const note = { kind: 'note', role: 'tap', lane: 0, layer: 0, sub: 0, hold: 0, flick: 'none', step: 'normal', sfx: 0, connSfx: 0, shorten: 0, invertSim: false, marker: 0, comment: '' } as const
+    const taps = (s: Score) => [...s.objs.values()].filter((o) => o.kind === 'note').map((o) => o.tick).sort((a, b) => a - b)
+
+    it('is kept and can be gone back to, for everyone', () => {
+        const { all, settle } = room(newScore(), 3)
+        const [host, good, bad] = all
+        tap(host.editor, 0)
+        tap(good.editor, 480)
+        settle()
+        bad.doc.say({ name: 'x', slot: 2, text: 'hi', at: 1 })
+        settle()
+        tap(good.editor, 960)
+        settle()
+        bad.editor.selectAll()
+        bad.editor.remove()
+        tap(bad.editor, 1440)
+        settle()
+        tap(good.editor, 1920)
+        settle()
+        expect(taps(host.editor.score)).toEqual([1440, 1920])
+        host.editor.restore('Roll back', host.doc.before.get('p2')!.score)
+        settle()
+        for (const p of all) expect(taps(p.editor.score)).toEqual([0, 480, 960])
+        alike(host.editor.score, good.editor.score)
+        host.editor.undo()
+        settle()
+        for (const p of all) expect(taps(p.editor.score)).toEqual([1440, 1920])
+    })
+    it('is unknown for those who had begun earlier', () => {
+        const doc = new LiveDoc(newScore(), undefined, 0, 'me', () => {})
+        doc.receive([{ id: 'a:7', change: { life: 3 } }, { id: 'b:1', change: { life: 4 } }, { id: 'me:1', change: { life: 5 } }])
+        expect([...doc.before].map(([me, b]) => [me, b?.score.life])).toEqual([['a', undefined], ['b', 3]])
+    })
+    it('goes back to the first time the page was opened, unless that was another day', () => {
+        const at = (life: number, when: number) => ({ score: { ...newScore(), life }, at: when })
+        const before = new Map([['m1', at(1, 10)], ['m2', at(2, 20)]])
+        const v = new Visits(() => before)
+        v.see('ben', 'm1', 0)
+        expect(v.of('ann')).toBe('none')
+        v.see('ben', 'm2', 60_000)
+        expect(v.of('ben')).toMatchObject({ score: { life: 1 } })
+        const later = new Visits(() => before)
+        later.load(structuredClone(v.save()), 100_000)
+        expect(later.of('ben')).toMatchObject({ score: { life: 1 } })
+        v.see('ben', 'm2', 60_000 + 3_600_000)
+        expect(v.of('ben')).toMatchObject({ score: { life: 2 } })
+        v.early([{ id: 'cleo', me: 'm3' }, { id: 'ben', me: 'm2' }])
+        v.see('cleo', 'm3')
+        expect(v.of('cleo')).toBe(undefined)
+        expect(v.of('ben')).toMatchObject({ score: { life: 2 } })
     })
 })

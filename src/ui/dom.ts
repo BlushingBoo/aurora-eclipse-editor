@@ -48,6 +48,10 @@ const ICONS = {
     unlock: 'M5 11h14v9H5zM8 11V6a4 4 0 0 1 7.7-1.5M12 14.5v2',
     chat: 'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7.5 9h9M7.5 12.5h6',
     send: 'M4 4l17 8-17 8 3-8zM7 12h7',
+    crown: 'M4 18h16M4 15 3 6.500l5 4L12 4l4 6.500 5-4L20 15z',
+    goto: 'M12 21s-6.500-6.300-6.500-11a6.500 6.500 0 0 1 13 0c0 4.700-6.500 11-6.500 11zM12 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5',
+    kick: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M3 20c0-4 3-6 7-6 1.500 0 2.800.3 3.900.8M16.500 15.500l5 5M21.500 15.500l-5 5',
+    preset: 'M6 4h12v16l-6-4.500L6 20zM12 7v6M9 10h6',
     refresh: 'M20 5v5h-5M20 10a8 8 0 1 0 1 5',
 } as const
 export type IconName = keyof typeof ICONS
@@ -79,14 +83,14 @@ export const toast = (text: string, bad = false) => {
 }
 
 /** A small question in the middle of the screen. */
-export const ask = (text: string, yes: string, no: string) =>
+export const ask = (text: string, yes: string, no: string, ...more: Node[]) =>
     new Promise<boolean>((resolve) => {
         const close = (v: boolean) => {
             d.close()
             d.remove()
             resolve(v)
         }
-        const d = h('dialog', { className: 'ask', oncancel: () => close(false) }, h('p', {}, text), h('div', { className: 'row end' }, button(no, () => close(false)), button(yes, () => close(true), 'primary')))
+        const d = h('dialog', { className: 'ask', oncancel: () => close(false) }, h('p', {}, text), ...more, h('div', { className: 'row end' }, button(no, () => close(false)), button(yes, () => close(true), 'primary')))
         document.body.append(d)
         d.showModal()
     })

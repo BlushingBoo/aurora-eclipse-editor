@@ -2,7 +2,7 @@ import { t } from '../i18n'
 import { COLORS, liveTexts } from '../live/session'
 import { settings } from '../store/settings'
 import type { App } from './app'
-import { button, h, toast } from './dom'
+import { button, h, icon, iconButton, toast } from './dom'
 import { check, field, heading, percent, slider, text } from './panels'
 
 /** The panel does not change while something in it has the focus, so a slider lets go of that along with the finger. */
@@ -35,14 +35,19 @@ export const livePanel = (app: App): Node[] => {
         void Promise.resolve(navigator.clipboard?.writeText(link) ?? Promise.reject()).then(() => toast(t('web_live_copied')), () => (address.hidden = false))
     }, 'primary')
     const dot = (slot: number) => h('i', { className: 'who', style: `background:${COLORS[slot]}` })
+    const crown = () => h('span', { className: 'crown', title: t('web_live_host'), role: 'img', aria: { label: t('web_live_host') } }, icon('crown'))
     const people = h('div', { className: 'list' },
-        h('div', { className: 'person' }, dot(live.slot), h('span', { className: 'main' }, `${app.nameOf(live.slot, settings.liveName)} (${t('web_live_you')})`)),
-        ...live.people.map((p) => h('div', { className: 'person' }, dot(p.slot), h('span', { className: 'main' }, app.nameOf(p.slot, p.here.name)), button(t('web_live_goto'), () => app.goTo((app.live?.people.find((x) => x.me === p.me) ?? p).here.tick)))))
+        h('div', { className: 'person' }, dot(live.slot), h('span', { className: 'main' }, `${app.nameOf(live.slot, settings.liveName)} (${t('web_live_you')})`), live.host && crown()),
+        ...live.people.map((p) => h('div', { className: 'person' }, dot(p.slot), h('span', { className: 'main' }, app.nameOf(p.slot, p.here.name)), p.host && crown(),
+            iconButton('goto', t('web_live_goto'), () => app.goTo((app.live?.people.find((x) => x.me === p.me) ?? p).here.tick)),
+            // The host may be here a second time, in another tab
+            ...(live.host && !p.host ? [iconButton('crown', t('web_live_host_give'), () => void app.makeHost(p)), iconButton('kick', t('web_live_kick'), () => void app.kick(p), 'bad')] : []))))
     const song = app.songMissing
     const { progress } = live.post
     return [
         copy, address, people,
         ...(live.people.length ? [] : [h('p', { className: 'hint' }, t('web_live_alone'))]),
+        ...(live.host ? [] : [h('p', { className: 'hint' }, t('web_live_host_hint'))]),
         ...(live.offline ? [h('p', { className: 'hint warn' }, t('web_live_offline'))] : []),
         ...(progress !== undefined ? [h('p', { className: 'hint' }, `${t('web_live_song_loading')} ${Math.round(progress * 100)}%`), h('progress', { max: 1, value: progress })] : []),
         ...(song && progress === undefined ? [h('p', { className: 'hint warn' }, `${t('web_live_song_missing')} ${song.name}`),

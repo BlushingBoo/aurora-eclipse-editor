@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 /**
  * Keeps shared charts for "Edit together". Two to eight people send their edits here
  * and ask what the others did, over plain HTTP, since the host promises no open connections.
@@ -5,10 +7,17 @@
  * Everything lies in the app's Postgres database (`DATABASE_URL`, see cursor-app.json),
  * because no two calls need to reach the same server. The tables make themselves.
  * Whoever has the link of a room may edit in it. Songs never come through here.
+ *
+ * One of them is the host: whoever shared the chart, until the role is handed over. Only
+ * the host changes the song and sends people away. `me` is known to everybody in a room,
+ * so the editor also sends a `key` that it tells nobody else and keeps over a reload.
+ * Programs without one, such as MMW4A 5.2.0, are known by `me` alone.
  */
 export const SLOTS = 8
 const MAX_BODY = 3_000_000
 const MAX_ROOMS = 2000
+/** A host who is away for longer than this is replaced, so that someone can change the song. */
+const HOST_AWAY = '10 minutes'
 /** So many of the latest edits stay after their result was saved, to recognize ones that are sent twice. */
 const KEEP = 200
 const PAGE = 300
@@ -26,7 +35,24 @@ create table if not exists live_people (
 create table if not exists live_mail (
     n bigserial primary key, room text not null references live_rooms on delete cascade, whom text not null, sender text not null, body text not null);
 create index if not exists live_mail_whom on live_mail (room, whom);
+alter table live_rooms add column if not exists host text;
+alter table live_rooms add column if not exists host_left timestamptz;
+alter table live_people add column if not exists who text;
+alter table live_people add column if not exists addr text;
+create table if not exists live_bans (
+    room text not null references live_rooms on delete cascade, mark text not null, primary key (room, mark));
 `
+/** Made when something is missing: on the first call ever, and on the first one after an update. */
+const makeTables = async (db) => {
+    for (const s of TABLES.split(';'))
+        if (s.trim())
+            try {
+                await db.query(s)
+            } catch (e) {
+                // Another call is making the same at this moment
+                if (!['23505', '42P07', '42701', '40P01'].includes(e?.code)) throw e
+            }
+}
 
 let pool
 /** Tests and the development server put their own database here. */
@@ -56,16 +82,32 @@ const need = (ok) => {
 const isId = (s) => typeof s === 'string' && /^[\w-]{8,64}$/.test(s)
 const isText = (s, max) => typeof s === 'string' && s.length <= max
 
+const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 24)
+/** What someone is known by here. Nobody else gets to see it, unless it is only `me`. */
+const whoIs = ({ me, key }) => {
+    need(isId(me) && (key === undefined || isId(key)))
+    return key === undefined ? me : 'k:' + key
+}
+/** Where a call comes from, made unreadable and different in every room. Homes get a whole range of IPv6 addresses, so only its first half counts. */
+export const addressOf = (headers, room) => {
+    let ip = (headers.get('x-vercel-forwarded-for') ?? headers.get('cf-connecting-ip') ?? headers.get('x-real-ip') ?? headers.get('x-forwarded-for') ?? '').split(',')[0].trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, '')
+    if (ip.includes(':')) {
+        const [a, b] = ip.split('::').map((x) => x.split(':').filter(Boolean))
+        ip = (b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a).slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')
+    }
+    return ip ? hash(`${room} ${ip}`) : null
+}
+
 /** Free places are found and taken in one go. When two people take the same one, the later tries again. */
-const takeSlot = async (db, room, me) => {
+const takeSlot = async (db, room, me, who, addr) => {
     await db.query(`delete from live_people where room = $1 and at < now() - interval '1 hour'`, [room])
     for (let i = 0; i < 4; i++)
         try {
             const { rows } = await db.query(
-                `insert into live_people (room, me, slot)
-                 select $1, $2, s from generate_series(0, ${SLOTS - 1}) s
+                `insert into live_people (room, me, who, addr, slot)
+                 select $1, $2, $3, $4, s from generate_series(0, ${SLOTS - 1}) s
                  where not exists (select 1 from live_people p where p.room = $1 and p.slot = s) order by s limit 1
-                 returning slot`, [room, me])
+                 returning slot`, [room, me, who, addr])
             if (!rows.length) throw new Refusal(409, 'full')
             return rows[0].slot
         } catch (e) {
@@ -100,43 +142,77 @@ const append = async (db, room, entries) => {
 }
 const areEntries = (list) => Array.isArray(list) && list.length <= PAGE && list.every((e) => isText(e?.id, 80) && e.change && typeof e.change === 'object')
 
+/** The song is the host's. An edit keeps its place even without one, as its sender waits for it to come back. */
+const withoutSongs = (entries) =>
+    entries.map((e) => {
+        if (!('song' in e.change)) return e
+        const { song, ...change } = e.change
+        return { id: e.id, change }
+    })
+/** Who is there, and who of them is the host. Someone else takes over from one who left for good. */
+const peopleIn = async (db, room, { host, away }) => {
+    const { rows } = await db.query(
+        `select me, slot, here, coalesce(who, me) as who, at > now() - interval '20 seconds' as present
+         from live_people where room = $1 and at > now() - interval '${HOST_AWAY}' order by slot`, [room])
+    const present = rows.filter((p) => p.present)
+    if (!present.length || rows.some((p) => p.who === host) || (host && !away)) return { present, host }
+    const next = present[0].who
+    const took = await db.query('update live_rooms set host = $2, host_left = null where id = $1 and host is not distinct from $3 returning id', [room, next, host])
+    return { present, host: took.rows.length ? next : host }
+}
+const needHost = async (db, room, who) => {
+    const { rows } = await db.query('select 1 from live_rooms where id = $1 and host = $2', [room, who])
+    if (!rows.length) throw new Refusal(403, 'host')
+}
+const find = async (db, room, me) => (await db.query('select coalesce(who, me) as who, addr from live_people where room = $1 and me = $2', [room, me])).rows[0]
+
 const OPS = {
-    async create(db, { room, me, name, doc }) {
-        need(isId(room) && isId(me) && isText(name, 200) && isText(doc, MAX_BODY))
+    async create(db, { room, me, key, name, doc }, headers) {
+        const who = whoIs({ me, key })
+        need(isId(room) && isText(name, 200) && isText(doc, MAX_BODY))
         await db.query(`delete from live_rooms where used < now() - interval '7 days'`)
         const { rows } = await db.query('select count(*)::int as n from live_rooms')
         if (rows[0].n >= MAX_ROOMS) throw new Refusal(503, 'busy')
-        await db.query('insert into live_rooms (id, name, base) values ($1, $2, $3)', [room, name, doc])
-        return { slot: await takeSlot(db, room, me) }
+        await db.query('insert into live_rooms (id, name, base, host) values ($1, $2, $3, $4)', [room, name, doc, who])
+        return { slot: await takeSlot(db, room, me, who, addressOf(headers, room)) }
     },
-    async join(db, { room, me }) {
-        need(isId(room) && isId(me))
-        const { rows } = await db.query('update live_rooms set used = now() where id = $1 returning name, base, base_seq', [room])
+    async join(db, { room, me, key }, headers) {
+        const who = whoIs({ me, key })
+        need(isId(room))
+        const addr = addressOf(headers, room)
+        const { rows } = await db.query(
+            `update live_rooms set used = now() where id = $1
+             returning name, base, base_seq, host is distinct from $2 and exists (select 1 from live_bans b where b.room = $1 and b.mark in ($2, $3)) as banned`, [room, who, addr])
         if (!rows.length) throw new Refusal(404, 'gone')
-        return { slot: await takeSlot(db, room, me), name: rows[0].name, doc: rows[0].base, seq: Number(rows[0].base_seq) }
+        if (rows[0].banned) throw new Refusal(403, 'kicked')
+        return { slot: await takeSlot(db, room, me, who, addr), name: rows[0].name, doc: rows[0].base, seq: Number(rows[0].base_seq) }
     },
     /** Hands in edits, says where one is, and asks what is new. */
-    async sync(db, { room, me, since, entries = [], here, mail = [] }) {
-        need(isId(room) && isId(me) && Number.isSafeInteger(since) && areEntries(entries) && Array.isArray(mail) && mail.length <= 8)
+    async sync(db, { room, me, key, since, entries = [], here, mail = [] }) {
+        const who = whoIs({ me, key })
+        need(isId(room) && Number.isSafeInteger(since) && areEntries(entries) && Array.isArray(mail) && mail.length <= 8)
         const place = JSON.stringify(here ?? {})
         need(place.length < 6000)
-        const mine = await db.query('update live_people set at = now(), here = $3 where room = $1 and me = $2 returning slot', [room, me, place])
-        // Away for so long that the place went to someone else
+        const mine = await db.query(
+            `update live_people p set at = now(), here = $3 from live_rooms r
+             where p.room = $1 and p.me = $2 and coalesce(p.who, p.me) = $4 and r.id = p.room returning r.host = $4 as host`, [room, me, place, who])
+        // Away for so long that the place went to someone else, or sent away
         if (!mine.rows.length) throw new Refusal(410, 'left')
-        await append(db, room, entries)
+        await append(db, room, mine.rows[0].host ? entries : withoutSongs(entries))
         for (const m of mail) {
             need(isId(m?.to) && isText(m.body, 40_000))
             await db.query('insert into live_mail (room, whom, sender, body) values ($1, $2, $3, $4)', [room, m.to, me, m.body])
         }
-        const { rows } = await db.query('select base_seq, seq, name from live_rooms where id = $1', [room])
+        const { rows } = await db.query(
+            `select base_seq, seq, host, host_left is null or host_left < now() - interval '${HOST_AWAY}' as away from live_rooms where id = $1`, [room])
         if (!rows.length) throw new Refusal(404, 'gone')
         const [first, last] = [Number(rows[0].base_seq), Number(rows[0].seq)]
-        const people = await db.query(
-            `select me, slot, here from live_people where room = $1 and me <> $2 and at > now() - interval '20 seconds' order by slot`, [room, me])
+        const { present, host } = await peopleIn(db, room, rows[0])
         const post = await db.query('delete from live_mail where room = $1 and whom = $2 returning n, sender, body', [room, me])
         const out = {
-            entries: await entriesAfter(db, room, since), last, long: last - first > KEEP * 2,
-            people: people.rows.map((p) => ({ me: p.me, slot: p.slot, here: JSON.parse(p.here) })),
+            entries: await entriesAfter(db, room, since), last, long: last - first > KEEP * 2, host: host === who,
+            // `id` stays the same when someone loads the page again
+            people: present.filter((p) => p.me !== me).map((p) => ({ me: p.me, id: hash(`${room} ${p.who}`), slot: p.slot, host: p.who === host, here: JSON.parse(p.here) })),
             mail: post.rows.sort((a, b) => Number(a.n) - Number(b.n)).map((m) => ({ from: m.sender, body: m.body })),
         }
         // Edits that old are gone, so there is no way but to start from the saved chart
@@ -144,24 +220,54 @@ const OPS = {
         return out
     },
     /** Saves the chart as it is after edit number `seq`, so that nobody who joins has to go through all of them. */
-    async save(db, { room, me, seq, doc }) {
-        need(isId(room) && isId(me) && Number.isSafeInteger(seq) && isText(doc, MAX_BODY))
+    async save(db, { room, me, key, seq, doc }) {
+        const who = whoIs({ me, key })
+        need(isId(room) && Number.isSafeInteger(seq) && isText(doc, MAX_BODY))
         const { rows } = await db.query(
             `update live_rooms set base = $3, base_seq = $2 where id = $1 and base_seq < $2 and seq >= $2
-             and exists (select 1 from live_people where room = $1 and me = $4) returning id`, [room, seq, doc, me])
+             and exists (select 1 from live_people where room = $1 and me = $4 and coalesce(who, me) = $5) returning id`, [room, seq, doc, me, who])
         if (rows.length) await db.query('delete from live_entries where room = $1 and seq <= $2', [room, seq - KEEP])
         return {}
     },
-    /** Gives the place back. The page may be closing, so the last edits can come along. */
-    async leave(db, { room, me, entries = [] }) {
-        need(isId(room) && isId(me) && areEntries(entries))
-        const { rows } = await db.query('delete from live_people where room = $1 and me = $2 returning me', [room, me])
-        if (rows.length) await append(db, room, entries)
+    /** Gives the place back. The page may be closing, so the last edits can come along. With `bye` it is for good, and not just a reload. */
+    async leave(db, { room, me, key, entries = [], bye }) {
+        const who = whoIs({ me, key })
+        need(isId(room) && areEntries(entries))
+        const { rows } = await db.query(
+            `delete from live_people p using live_rooms r where p.room = $1 and p.me = $2 and coalesce(p.who, p.me) = $3 and r.id = p.room returning r.host = $3 as host`, [room, me, who])
+        if (!rows.length) return {}
+        const { host } = rows[0]
+        await append(db, room, host ? entries : withoutSongs(entries))
+        // Without a key nobody would be recognized when coming back
+        if (host) await db.query(bye || !key ? 'update live_rooms set host = null, host_left = null where id = $1' : 'update live_rooms set host_left = now() where id = $1', [room])
         return {}
+    },
+    /** The host hands the role to someone else. */
+    async host(db, { room, me, key, whom }) {
+        const who = whoIs({ me, key })
+        need(isId(room) && isId(whom))
+        await needHost(db, room, who)
+        const next = await find(db, room, whom)
+        if (!next) return { missing: true }
+        await db.query('update live_rooms set host = $2, host_left = null where id = $1 and host = $3', [room, next.who, who])
+        return {}
+    },
+    /** The host sends someone away, who cannot come back while the room exists. */
+    async kick(db, { room, me, key, whom }) {
+        const who = whoIs({ me, key })
+        need(isId(room) && isId(whom) && whom !== me)
+        await needHost(db, room, who)
+        const [one, self] = [await find(db, room, whom), await find(db, room, me)]
+        if (!one || one.who === who) return { missing: true }
+        // Two in one home, or a server that does not say where calls come from: then it would hit the host as well
+        const address = !!one.addr && one.addr !== self?.addr
+        await db.query('insert into live_bans (room, mark) select $1, m from unnest($2::text[]) m on conflict do nothing', [room, address ? [one.who, one.addr] : [one.who]])
+        const gone = await db.query('delete from live_people where room = $1 and coalesce(who, me) = $2 returning me', [room, one.who])
+        await db.query('delete from live_mail where room = $1 and sender = any($2::text[])', [room, gone.rows.map((p) => p.me)])
+        return { address }
     },
 }
 
-let ready = false
 export async function POST(request) {
     const site = request.headers.get('sec-fetch-site')
     if (site && site !== 'same-origin') return reply(403, { why: 'site' })
@@ -178,15 +284,16 @@ export async function POST(request) {
         if (!op) return reply(400, { why: 'bad' })
         const db = await database()
         if (!db) return reply(501, { why: 'database' })
-        if (!ready && body.op === 'create') {
-            for (const s of TABLES.split(';')) if (s.trim()) await db.query(s)
-            ready = true
+        try {
+            return reply(200, await op(db, body, request.headers))
+        } catch (e) {
+            // A table or a column that is not there yet
+            if (e?.code !== '42P01' && e?.code !== '42703') throw e
+            await makeTables(db)
+            return reply(200, await op(db, body, request.headers))
         }
-        return reply(200, await op(db, body))
     } catch (e) {
         if (e instanceof Refusal) return reply(e.status, { why: e.message })
-        // Nobody has ever shared anything here
-        if (e?.code === '42P01') return reply(404, { why: 'gone' })
         console.error('live', e)
         return reply(500, { why: 'server' })
     }

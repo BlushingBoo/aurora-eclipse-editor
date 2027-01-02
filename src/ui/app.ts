@@ -15,9 +15,10 @@ import { keyTargets, TimelineInput } from '../timeline/input'
 import { MAX_ZOOM, MIN_ZOOM, TimelineView, zoomStep } from '../timeline/view'
 import { IconName, ask, askText, button, compact, h, icon, iconButton, pickFile, toast } from './dom'
 import { Chat } from './chat'
+import { clipPicture } from './clipPicture'
 import { Choice, closeFans, Fan, FanOptions } from './fan'
 import type { Song } from '../live/change'
-import { COLORS, LiveError, LiveHooks, LiveSession, LiveState, liveTexts } from '../live/session'
+import { COLORS, LiveError, LiveHooks, LiveSession, LiveState, liveTexts, Person } from '../live/session'
 import { levelLink } from './levelLink'
 import { PanelId, PANELS } from './panels'
 import { openSfxDefaults } from './sfxDefaults'
@@ -66,6 +67,8 @@ interface Action {
     run: () => void
 }
 
+/** A text with someone's name in it. */
+const named = (key: string, name: string) => t(key).replace('{name}', () => name)
 /** Puts something into the page's address, or takes it out. */
 const setAddress = (key: string, value?: string) => {
     const url = new URL(location.href)
@@ -199,7 +202,7 @@ export class App {
         addEventListener('drop', (e) => {
             e.preventDefault()
             for (const f of e.dataTransfer?.files ?? []) {
-                if (f.type.startsWith('audio') || /\.(mp3|ogg|opus|wav|flac|m4a)$/i.test(f.name)) void this.attachSong(f, f.name)
+                if (f.type.startsWith('audio') || /\.(mp3|ogg|opus|wav|flac|m4a)$/i.test(f.name)) void this.dropMusic(f)
                 // Charts may come without an extension, so whatever is not a picture gets a try
                 else if (!/^(image|video)\//.test(f.type)) void this.loadChart(f, f.name)
             }
@@ -387,7 +390,7 @@ export class App {
                 return [
                     pick('cut', 'copy', 'paste', 'duplicate').reverse(),
                     pick('clamp', 'spread', 'mirror', 'flip', 'flip_paste', 'flip_duplicate').reverse(),
-                    pick('estimate', 'quantize', 'align', 'undo', 'redo', 'history').reverse(),
+                    pick('select_all', 'estimate', 'quantize', 'align', 'undo', 'redo', 'presets').reverse(),
                 ]
             },
             side: 'right',
@@ -418,7 +421,7 @@ export class App {
                 else this.editor.setLayer(this.editor.layer + (id === 'next' ? 1 : -1))
             },
         })
-        const menu = h('button', { type: 'button', className: 'fan-btn', onclick: () => this.togglePanel('menu') }, h('span', { className: 'face' }, icon('grid')), h('span', { className: 'cap' }, t('web_menu')))
+        const menu = h('button', { type: 'button', className: 'fan-btn', onclick: () => this.togglePanel('chartMenu') }, h('span', { className: 'face' }, icon('grid')), h('span', { className: 'cap' }, t('web_chart')))
         right.append(this.toolFan.el, actions.el, layers.el, menu)
         return right
     }
@@ -864,12 +867,19 @@ export class App {
     private actions(): Action[] {
         const { editor } = this
         const any = editor.selected.some(isGrouped)
-        const keep = (clip: ReturnType<Editor['copy']>) => clip && void library.addClip(clip)
+        const keep = (take: () => ReturnType<Editor['copy']>) => {
+            const { score } = editor
+            const clip = take()
+            if (!clip) return
+            const [first] = clip.objs
+            void clipPicture(clip, score, score.objs.get(first.id)!.tick - first.tick).catch(() => undefined).then((picture) => library.addClip(clip, picture))
+        }
         return [
             { id: 'undo', label: t('undo'), keys: 'Ctrl+Z', glyph: 'undo', enabled: !!editor.undoLabel, run: () => editor.undo() },
             { id: 'redo', label: t('redo'), keys: 'Ctrl+Y', glyph: 'redo', enabled: !!editor.redoLabel, run: () => editor.redo() },
-            { id: 'cut', label: t('cut'), keys: 'Ctrl+X', glyph: 'cut', enabled: any, run: () => keep(editor.cut()) },
-            { id: 'copy', label: t('copy'), keys: 'Ctrl+C', glyph: 'copy', enabled: any, run: () => keep(editor.copy()) },
+            { id: 'select_all', label: t('select_all'), keys: 'Ctrl+A', glyph: 'select_all', run: () => editor.selectAll() },
+            { id: 'cut', label: t('cut'), keys: 'Ctrl+X', glyph: 'cut', enabled: any, run: () => keep(() => editor.cut()) },
+            { id: 'copy', label: t('copy'), keys: 'Ctrl+C', glyph: 'copy', enabled: any, run: () => keep(() => editor.copy()) },
             { id: 'paste', label: t('paste'), keys: 'Ctrl+V', glyph: 'paste', enabled: !!editor.clip, run: () => editor.startPaste() },
             { id: 'flip_paste', label: t('flip_paste'), keys: 'Ctrl+Shift+V', glyph: 'flip_paste', enabled: !!editor.clip, run: () => editor.startPaste(true) },
             { id: 'duplicate', label: t('duplicate'), keys: 'Ctrl+D', glyph: 'duplicate', enabled: any, run: () => editor.duplicate() },
@@ -884,7 +894,7 @@ export class App {
             { id: 'group', label: t('group'), keys: 'Ctrl+G', glyph: 'group', enabled: any, run: () => editor.group() || toast(t('web_group_hint')) },
             { id: 'ungroup', label: t('ungroup'), keys: 'Ctrl+Shift+G', glyph: 'ungroup', enabled: editor.selected.some((o) => isGrouped(o) && o.sub), run: () => editor.ungroup() },
             { id: 'estimate', label: t('web_estimate'), glyph: 'estimate', run: () => this.openPanel('bpm') },
-            { id: 'history', label: t('copy_history'), glyph: 'history', run: () => this.openPanel('history') },
+            { id: 'presets', label: t('presets'), glyph: 'presets', run: () => this.openPanel('presets') },
             { id: 'delete', label: t('delete'), keys: 'Del', enabled: editor.sel.size > 0, run: () => editor.remove() },
         ]
     }
@@ -1104,6 +1114,11 @@ export class App {
             const live = this.live && { room: this.live.room, unsent: [...this.live.doc.waiting], chat: this.live.doc.lines.filter((l) => !l.waiting) }
             this.session = { ...this.session, live: live ?? this.session.live, name: editor.fileName, time: Date.now(), chart, dirty: editor.dirty, cursor: Math.round(editor.cursor) }
             await library.saveSession(this.session)
+            const visits = this.live?.visits
+            if (visits && visits.stamp !== this.visitsKept) {
+                this.visitsKept = visits.stamp
+                await library.keepVisits(this.live!.room, visits.save())
+            }
             if (editor.dirty && Date.now() - this.lastAuto > settings.autosaveMinutes * 60_000) {
                 this.lastAuto = Date.now()
                 await library.addAutosave({ ...this.saved(chart), name: this.base() + '_autosave.gz' })
@@ -1112,6 +1127,7 @@ export class App {
             if ((e as Error)?.name === 'QuotaExceededError') toast(t('web_storage_full'), true)
         }
     }
+    private visitsKept = ''
     private base() {
         return (this.editor.fileName || 'Chart').replace(/(_autosave)?\.gz$/i, '')
     }
@@ -1132,7 +1148,8 @@ export class App {
         if (this.editor.score.objs.size > 2 || this.session.musicId) await library.addRecent({ ...this.saved(await this.editor.save()), dirty: this.editor.dirty }).catch(() => undefined)
     }
     async newChart() {
-        if (this.editor.dirty && !(await ask(t('web_unsaved_new'), t('new'), t('cancel')))) return
+        if (!(await this.mayLeave())) return
+        if (!this.live && this.editor.dirty && !(await ask(t('web_unsaved_new'), t('new'), t('cancel')))) return
         await this.shelve()
         await this.setSong(undefined)
         this.session = { name: '', time: 0, chart: new Blob(), dirty: false, cursor: 0 }
@@ -1146,6 +1163,7 @@ export class App {
         if (f) await this.loadChart(f, f.name)
     }
     private async loadChart(f: Blob, name: string, song?: SavedFile) {
+        if (!(await this.mayLeave())) return false
         await this.shelve()
         try {
             if (await this.editor.open(f, name.trim().replace(/(_autosave)?\.gz$|\.json$/i, '') + '.gz')) toast(t('web_old_editor'))
@@ -1195,8 +1213,12 @@ export class App {
         toast(t('web_saved'))
     }
     async openMusic() {
+        if (!(await this.maySong())) return
         const f = await pickFile(AUDIO_TYPES)
         if (f) await this.attachSong(f, f.name)
+    }
+    private async dropMusic(f: File) {
+        if (await this.maySong()) await this.attachSong(f, f.name)
     }
     private async attachSong(f: Blob, name: string, original?: { id?: string; name?: string }) {
         try {
@@ -1207,7 +1229,7 @@ export class App {
         // Awaited first: autosaving puts a new object in `this.session`, and the old one must not get the song
         const id = await library.addMusic(f, name).catch(() => void toast(t('web_storage_full'), true))
         // With the shared song missing here, this is only one's own copy of it
-        const mine = !!this.songMissing
+        const mine = !!this.live && (!this.live.host || !!this.songMissing)
         this.session.musicId = id ?? undefined
         this.session.musicName = name
         if (mine) this.ownSong = true
@@ -1289,7 +1311,7 @@ export class App {
         this.setLive('joining')
         if (!again) this.openPanel('live')
         try {
-            const { session: live, name, score } = await LiveSession.join(room, unsent, this.liveHooks())
+            const { session: live, name, score } = await LiveSession.join(room, unsent, this.liveHooks(), again ? await library.visits(room).catch(() => undefined) : undefined)
             if (!again) {
                 await this.shelve()
                 await this.setSong(undefined)
@@ -1309,7 +1331,7 @@ export class App {
             if (!(e instanceof LiveError)) console.error(e)
             this.setLive(why)
             if (this.sheet?.id !== 'live') this.openPanel('live')
-            if (why === 'gone') {
+            if (why === 'gone' || why === 'kicked') {
                 this.session.live = undefined
                 setAddress('live')
             }
@@ -1319,6 +1341,7 @@ export class App {
         this.live = live
         this.editor.live = live.doc
         this.songAsked.clear()
+        this.wasHost = live.host
         const before = this.session.live?.room === live.room ? this.session.live.chat : undefined
         if (before) live.doc.remember(before)
         this.chat.start(live.doc.lines, before && new Set(before.map((l) => l.id)))
@@ -1337,6 +1360,63 @@ export class App {
         this.setLive('off')
         this.touchSession()
         await live.leave()
+    }
+    /**
+     * Only the host changes a shared song. Anyone else may leave for it, which this asks.
+     * `own`: it is fine to open the file of a song that could not be sent here.
+     */
+    async maySong(own = true) {
+        const { live } = this
+        if (!live || live.host || (own && (this.songMissing || this.ownSong))) return true
+        if (!(await ask(t('web_live_song_host'), t('web_live_go_on'), t('cancel')))) return false
+        // Maybe one has become the host by now, or is out already
+        if (this.live && !this.live.host) {
+            void this.leaveLive()
+            toast(t('web_live_left'))
+        }
+        return true
+    }
+    /** Whatever replaces the whole chart ends editing together. */
+    async mayLeave() {
+        return !this.live || ask(t('web_live_leave_ask') + (this.live.host && this.live.people.length ? ' ' + t('web_live_leave_host') : ''), t('web_live_go_on'), t('cancel'))
+    }
+    async makeHost(p: Person) {
+        const { live } = this
+        const name = this.nameOf(p.slot, p.here.name)
+        if (!live || !(await ask(named('web_live_host_ask', name), t('web_live_host_give'), t('cancel')))) return
+        try {
+            const now = live.people.find((x) => x.id === p.id)
+            if (now && (await live.makeHost(now.me))) toast(named('web_live_host_given', name))
+            else toast(named('web_live_not_here', name), true)
+        } catch {
+            toast(t('web_live_failed'), true)
+        }
+    }
+    /** Sends someone away, and undoes what has happened since they came if that is wished. */
+    async kick(p: Person) {
+        const { live } = this
+        if (!live) return
+        const name = this.nameOf(p.slot, p.here.name)
+        const before = live.visits.of(p.id)
+        const back = h('input', { type: 'checkbox' })
+        const time = typeof before === 'object' && before.at ? ` (${new Date(before.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : ''
+        const more = typeof before === 'object'
+            ? [h('label', { className: 'field check' }, h('span', {}, t('web_live_back') + time), back), h('p', { className: 'hint' }, t('web_live_back_hint'))]
+            : [h('p', { className: 'hint' }, t(before ? 'web_live_back_none' : 'web_live_back_unknown'))]
+        if (!(await ask(named('web_live_kick_ask', name), t('web_live_kick'), t('cancel'), ...more))) return
+        try {
+            // They may have loaded the page again while this was open
+            const now = live.people.find((x) => x.id === p.id)
+            const done = now && (await live.kick(now.me))
+            if (!done || done.missing) toast(named('web_live_not_here', name), true)
+            else toast(named(done.address ? 'web_live_kick_done' : 'web_live_kick_same', name), !done.address)
+            if (!back.checked || typeof before !== 'object') return live.tell()
+            await live.catchUp()
+            if (this.live === live) this.editor.restore('Roll back', before.score)
+        } catch (e) {
+            console.warn('Kick', e)
+            toast(t('web_live_failed'), true)
+        }
     }
     setChatOpacity(v: number) {
         settings.chatOpacity = v
@@ -1427,14 +1507,19 @@ export class App {
         this.showLive()
     }
     private liveShown = ''
+    private wasHost = false
     private showLive() {
         const { live } = this
         this.liveBtn.hidden = !live
         this.view.others = (live?.people ?? []).map((p) => ({ name: this.nameOf(p.slot, p.here.name), color: COLORS[p.slot], tick: p.here.tick, sel: new Set(p.here.sel) }))
         this.view.invalidate()
         if (live) this.askForSong()
+        if (live && live.host !== this.wasHost) {
+            this.wasHost = live.host
+            if (live.host) toast(t('web_live_host_now'))
+        }
         // Cursors move many times a second. A button that is replaced under a finger would miss the tap
-        const shown = JSON.stringify([this.liveState, settings.liveName, live && [live.room, live.offline, live.post.progress, this.songMissing, live.people.map((p) => [p.me, p.slot, p.here.name])]])
+        const shown = JSON.stringify([this.liveState, settings.liveName, live && [live.room, live.host, live.offline, live.post.progress, this.songMissing, live.people.map((p) => [p.me, p.slot, p.host, p.here.name])]])
         if (shown === this.liveShown) return
         this.liveShown = shown
         this.chat.update()

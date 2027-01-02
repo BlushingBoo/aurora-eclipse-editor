@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript
-import { POST, SLOTS, useDatabase } from '../api/live.js'
+import { addressOf, POST, SLOTS, useDatabase } from '../api/live.js'
 import { SLOTS as EDITOR_SLOTS } from '../src/editor/draft'
 
 const db = new PGlite()
@@ -25,7 +25,7 @@ describe('rooms on the server', () => {
         await sync(a, 0, { entries: [entry('a:1'), entry('a:2')] })
         const r = await sync(b, 0, { entries: [entry('b:1')], here: { tick: 5 } })
         expect(r.entries.map((e: { id: string; seq: number }) => [e.seq, e.id])).toEqual([[1, 'a:1'], [2, 'a:2'], [3, 'b:1']])
-        expect((await sync(a, 2)).people).toEqual([{ me: b, slot: 1, here: { tick: 5 } }])
+        expect((await sync(a, 2)).people).toMatchObject([{ me: b, slot: 1, host: false, here: { tick: 5 } }])
     })
     it('keep an edit once, even if it is sent again', async () => {
         await sync(a, 3, { entries: [entry('a:2'), entry('a:3')] })
@@ -68,5 +68,115 @@ describe('rooms on the server', () => {
         for (const x of ['', 'x', '{}', '[]', 'null', { op: 'toString' }, { op: 'sync', room, me: a, since: 'x' }, { op: 'sync', room, me: a, since: 1, entries: [{ id: 1 }] }, { op: 'join', room: "x'; drop table live_rooms", me: a }])
             expect((await call(x)).status).toBe(400)
         expect((await call({ op: 'join', room, me: a }, { 'sec-fetch-site': 'cross-site' })).status).toBe(403)
+    })
+})
+
+describe('the host', () => {
+    const room = id('hosted')
+    const person = (name: string, ip: string, key: string | undefined = id('key-' + name)) => {
+        const me = id(name)
+        const headers = { 'x-forwarded-for': ip + ', 10.0.0.1' }
+        return {
+            me, ip,
+            call: (op: string, more = {}) => call({ op, room, me, key, ...more }, headers),
+            sync: (more = {}) => call({ op: 'sync', room, me, key, since: 0, ...more }, headers),
+        }
+    }
+    const [anna, ben, cleo] = [person('anna', '1.1.1.1'), person('ben', '2.2.2.2'), person('cleo', '3.3.3.3')]
+    const age = (me: string, by: string) => db.query(`update live_people set at = now() - $2::interval where me = $1`, [me, by])
+
+    it('works on tables from before there was one', async () => {
+        const old = new PGlite()
+        await old.exec(`create table live_rooms (id text primary key, name text not null, base text not null, base_seq bigint not null default 0, seq bigint not null default 0, used timestamptz not null default now());
+            create table live_entries (room text not null references live_rooms on delete cascade, seq bigint not null, id text not null, body text not null, primary key (room, seq));
+            create table live_people (room text not null references live_rooms on delete cascade, me text not null, slot int not null, here text not null default '{}', at timestamptz not null default now(), primary key (room, me), unique (room, slot));
+            create table live_mail (n bigserial primary key, room text not null references live_rooms on delete cascade, whom text not null, sender text not null, body text not null);
+            insert into live_rooms (id, name, base) values ('${room}', 'Old', 'DOC'); insert into live_people (room, me, slot) values ('${room}', '${ben.me}', 0)`)
+        useDatabase((sql: string, params: unknown[]) => old.query(sql, params))
+        // Someone who opened the page before the update goes on, and becomes the host for want of one
+        const both = await Promise.all([call({ op: 'sync', room, me: ben.me, since: 0 }), anna.call('join')])
+        expect(both).toMatchObject([{ status: 200 }, { status: 200, slot: 1 }])
+        expect((await call({ op: 'sync', room, me: ben.me, since: 0 })).host).toBe(true)
+        expect((await anna.sync()).people).toMatchObject([{ me: ben.me, host: true }])
+        useDatabase((sql: string, params: unknown[]) => db.query(sql, params))
+    })
+    it('is whoever shared the chart, and alone can change the song', async () => {
+        await anna.call('create', { name: 'Song', doc: 'DOC' })
+        await ben.call('join')
+        await cleo.call('join')
+        expect(await anna.sync()).toMatchObject({ host: true, people: [{ me: ben.me, host: false }, { me: cleo.me, host: false }] })
+        const song = (s: string) => ({ id: s, name: s })
+        await ben.sync({ entries: [{ id: 'b:1', change: { song: song('x'), life: 5 } }] })
+        await anna.sync({ entries: [{ id: 'a:1', change: { song: song('y') } }] })
+        const r = await cleo.sync()
+        expect(r).toMatchObject({ host: false, people: [{ me: anna.me, host: true }, { me: ben.me, host: false }] })
+        expect(r.entries.map((e: { change: unknown }) => e.change)).toEqual([{ life: 5 }, { song: song('y') }])
+        expect(JSON.stringify(r)).not.toContain('key-')
+    })
+    it('cannot be played by someone who only knows the name', async () => {
+        for (const op of ['host', 'kick']) {
+            expect(await ben.call(op, { whom: cleo.me })).toMatchObject({ status: 403 })
+            expect(await call({ op, room, me: anna.me, whom: cleo.me })).toMatchObject({ status: 403 })
+            expect(await call({ op, room, me: anna.me, key: id('guess'), whom: cleo.me })).toMatchObject({ status: 403 })
+        }
+        expect(await call({ op: 'sync', room, me: anna.me, since: 0 })).toMatchObject({ status: 410 })
+        await call({ op: 'leave', room, me: anna.me })
+        expect((await anna.sync()).status).toBe(200)
+    })
+    it('hands the role over', async () => {
+        await anna.call('host', { whom: ben.me })
+        expect((await anna.sync()).host).toBe(false)
+        expect((await ben.sync()).host).toBe(true)
+        expect(await ben.call('host', { whom: id('nobody') })).toMatchObject({ missing: true })
+        await ben.call('host', { whom: anna.me })
+        expect((await anna.sync()).host).toBe(true)
+    })
+    it('stays that over a reload, but not after leaving or a long time away', async () => {
+        await anna.call('leave')
+        expect((await ben.sync()).host).toBe(false)
+        const again = person('anna2', anna.ip, id('key-anna'))
+        await again.call('join')
+        expect((await again.sync()).host).toBe(true)
+        await again.call('leave', { bye: true })
+        expect([(await ben.sync()).host, (await cleo.sync()).host]).toEqual([true, false])
+        await age(ben.me, '9 minutes')
+        expect((await cleo.sync()).host).toBe(false)
+        await age(ben.me, '11 minutes')
+        expect((await cleo.sync()).host).toBe(true)
+        // The tab was closed, and that is long ago
+        await ben.call('join')
+        await cleo.call('leave')
+        expect((await ben.sync()).host).toBe(false)
+        await db.query(`update live_rooms set host_left = now() - interval '11 minutes' where id = $1`, [room])
+        expect((await ben.sync()).host).toBe(true)
+    })
+    it('sends someone away who cannot come back', async () => {
+        await cleo.call('join')
+        const kicked = await ben.call('kick', { whom: cleo.me })
+        expect(kicked).toMatchObject({ status: 200, address: true })
+        expect((await ben.sync()).people).toEqual([])
+        expect(await cleo.sync({ entries: [entry('c:9')] })).toMatchObject({ status: 410, why: 'left' })
+        for (const p of [cleo, person('cleo2', '9.9.9.9', id('key-cleo')), person('other', cleo.ip), person('bare', cleo.ip, undefined)]) expect(await p.call('join')).toMatchObject({ status: 403, why: 'kicked' })
+        expect((await person('dora', '4.4.4.4').call('join')).status).toBe(200)
+        expect((await db.query('select mark from live_bans')).rows.join()).not.toContain(cleo.ip)
+        // Another room has nothing to do with that
+        expect((await call({ op: 'create', room: id('elsewhere'), me: cleo.me, key: id('key-cleo'), name: '', doc: 'D' }, { 'x-forwarded-for': cleo.ip })).status).toBe(200)
+    })
+    it('does not lock out everyone behind the same address as the host', async () => {
+        const near = person('near', ben.ip)
+        await near.call('join')
+        expect(await ben.call('kick', { whom: near.me })).toMatchObject({ address: false })
+        expect((await near.call('join')).status).toBe(403)
+        expect((await person('near2', ben.ip).call('join')).status).toBe(200)
+        expect((await person('ben2', ben.ip, id('key-ben')).call('join')).status).toBe(200)
+        expect(await ben.call('kick', { whom: ben.me })).toMatchObject({ status: 400 })
+    })
+    it('takes the addresses of one home as one', () => {
+        const at = (ip: string) => addressOf(new Headers({ 'x-real-ip': ip }), room)
+        expect(at('2001:db8:1:2::5')).toBe(at('2001:0db8:1:2:aaaa:bbbb:cccc:dddd'))
+        expect(at('2001:db8:1:2::5')).not.toBe(at('2001:db8:1:3::5'))
+        expect(at('::ffff:1.2.3.4')).toBe(at('1.2.3.4'))
+        expect(at('1.2.3.4')).not.toBe(at('1.2.3.5'))
+        expect(addressOf(new Headers(), room)).toBe(null)
     })
 })

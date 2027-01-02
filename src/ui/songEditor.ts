@@ -472,6 +472,7 @@ export class SongEditor {
         const swap = async () => {
             if (this.changed) return toast(t('web_timing_first'), true)
             if (!(await confirmAsk(t(this.shiftNotes ? 'web_use_cut_shift' : 'web_use_cut_ask'), t('web_replace'), t('cancel')))) return
+            if (!(await app.maySong(false))) return
             const [move, at] = [this.shiftNotes, cut[0]]
             await run(0, async (b) => {
                 this.dispose()
@@ -490,8 +491,9 @@ export class SongEditor {
             h('h3', {}, t('web_song_file')),
             h('label', { className: 'field check' }, h('span', {}, t('web_shift_notes')), shift),
             button(t('web_use_cut'), () => void swap()),
-            app.session.originalId ? button(t('web_original_song'), () => {
+            app.session.originalId ? button(t('web_original_song'), async () => {
                 if (this.changed) return toast(t('web_timing_first'), true)
+                if (!(await app.maySong(false))) return
                 this.dispose()
                 void app.restoreSong()
             }) : '',

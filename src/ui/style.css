@@ -44,6 +44,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .live-btn i + i { margin-left: -3px; }
 .live-btn.off { opacity: 0.45; }
 .person { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 4px; }
+.person .icon-btn { width: 36px; height: 36px; flex: none; margin: 0 -4px; }
+.person .bad { color: var(--bad); }
+.crown { color: #ffd24a; display: flex; flex: none; }
 .person .main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 progress { width: 100%; accent-color: var(--blue); }
 .switch { display: flex; border-radius: 9px; background: var(--night); padding: 3px; flex: none; }
@@ -197,12 +200,20 @@ input[type='range'] { width: 100%; accent-color: var(--blue); height: 28px; touc
 .btn.primary:hover { background: #6ba8ff; }
 .btn:disabled { opacity: 0.4; pointer-events: none; }
 .hint { color: var(--dim); margin: 0; font-size: 13px; }
-.list { display: grid; gap: 2px; }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; }
 .item { display: flex; align-items: center; gap: 4px; border-radius: 8px; padding: 2px 4px 2px 10px; min-height: 40px; text-align: left; width: 100%; }
 .item:hover { background: var(--raised); }
 .item.on { background: var(--raised); box-shadow: inset 3px 0 var(--blue); }
 .item .main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; min-height: 36px; }
 .item small { color: var(--dim); padding: 0 6px; font-variant-numeric: tabular-nums; }
+/* Copied patterns: the picture on a line of its own, so that single notes can be told apart */
+.clips { gap: 10px; }
+.clip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.clip .shot { flex: 0 0 100%; padding: 0; border-radius: 8px; overflow: hidden; line-height: 0; background: var(--raised); }
+.clip .shot img { width: 100%; height: auto; }
+.clip .main { flex: 1; min-width: 0; padding-left: 4px; }
+.clip small { color: var(--dim); font-variant-numeric: tabular-nums; }
+.clip .icon-btn { width: 36px; height: 36px; }
 .item .icon-btn { width: 32px; height: 32px; }
 .item .pic { width: 20px; height: 20px; object-fit: contain; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }

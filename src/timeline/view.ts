@@ -31,6 +31,8 @@ export const [MIN_ZOOM, MAX_ZOOM] = [0.1, 8]
 export const zoomStep = (zoom: number, way: -1 | 1) => (way > 0 ? Math.floor(zoom * 10 + 1.001) : Math.ceil(zoom * 10 - 1.001)) / 10
 /** Room under the first line, enough for the cursor's marker. */
 const START_MARGIN = 20
+/** Room around the notes of a snapshot. */
+const SNAPSHOT_PAD = 24
 /** Space above and below the map. */
 const MAP_PAD = 16
 /** Colors of MMW4A's connector sprites. */
@@ -47,6 +49,8 @@ const FONT = '"Noto Sans", "Noto Sans JP", "Noto Sans KR", system-ui, sans-serif
 /** Draws the lane field. Knows where things are on screen, but not what taps mean. */
 export class TimelineView {
     readonly ctx: CanvasRenderingContext2D
+    /** Set for a picture of a part of the chart, which has its own zoom and no gutters. */
+    private zoom?: number
     width = 1
     height = 1
     private wanted = 0
@@ -127,15 +131,16 @@ export class TimelineView {
     }
     /** Strip beside the lanes that the ruler lines reach into, as wide as a lane. */
     get gutter() {
+        if (this.zoom) return 0
         const lane = settings.sublanes ? 2 : 1
         const sides = settings.gutters === 'both' ? 2 : 1
         return Math.round(Math.max(26, (this.width * lane) / (this.columns + lane * sides)))
     }
     get left() {
-        return settings.gutters === 'right' ? 0 : this.gutter
+        return this.zoom ? 0 : settings.gutters === 'right' ? 0 : this.gutter
     }
     get right() {
-        return this.width - (settings.gutters === 'left' ? 0 : this.gutter)
+        return this.width - (this.zoom || settings.gutters === 'left' ? 0 : this.gutter)
     }
     get center() {
         return (this.left + this.right) / 2
@@ -239,7 +244,7 @@ export class TimelineView {
         this.scrollTo(timing.toTick(Math.min(Math.max(timing.toSec(end), lowestSec), Math.max(lowestSec, sec))))
     }
     private get pxPerSec() {
-        return PX_PER_SEC * settings.zoom
+        return PX_PER_SEC * (this.zoom ?? settings.zoom)
     }
     /** Width of the smallest column on screen: a lane, or half of one. */
     get column() {
@@ -396,14 +401,44 @@ export class TimelineView {
 
     draw() {
         this.index()
-        const { ctx, height, editor } = this
+        const { ctx, editor } = this
         // A phone may take the canvas away for a while, and hands it back without its scale
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
         ctx.globalAlpha = 1
         this.drawBase()
         if (settings.waveform && this.loudness) this.drawWaveform()
         this.drawGrid()
+        const visible = this.drawNotes()
+        for (const o of visible) if (isTiming(o)) this.drawTiming(o)
+        for (const p of this.others) for (const o of visible) if (p.sel.has(o.id)) this.drawSelected(o, p.color)
+        for (const o of visible) if ((this.preview ?? editor.sel).has(o.id)) this.drawSelected(o)
+        this.drawGhost()
+        for (const p of this.others) this.drawOther(p)
+        this.drawCursor()
+        this.drawBounds()
+        if (this.box) this.drawBox(this.box)
+        this.drawScrollMark()
+        if (this.map) this.drawMap(this.map.end)
+    }
+    /** A picture of everything between two ticks, as MMW4A makes one of what is copied. */
+    snapshot(width: number, height: number, from: number, to: number) {
+        this.canvas.width = width
+        this.canvas.height = height
+        Object.assign(this, { dpr: 1, width, height })
+        const [lo, hi] = [this.timing.toSec(from), this.timing.toSec(to)]
+        this.zoom = Math.min(2, (height - SNAPSHOT_PAD * 2) / Math.max(0.001, hi - lo) / PX_PER_SEC)
+        // In the middle, if it does not fill the height
+        this.wanted = this.timing.toTick((lo + hi) / 2 - (this.anchorY - height / 2) / this.pxPerSec)
+        this.index()
+        this.drawBase()
+        this.drawGrid()
+        this.drawNotes()
+        return new Promise<Blob | undefined>((done) => this.canvas.toBlob((b) => done(b ?? undefined), 'image/webp', 0.8))
+    }
 
+    /** Holds, notes and modifiers. Gives all that is on screen. */
+    private drawNotes() {
+        const { ctx, height, editor } = this
         const from = this.tickAt(height + 80)
         const to = this.tickAt(-80)
         const visible = this.rowsBetween(from, to)
@@ -425,16 +460,8 @@ export class TimelineView {
         if (settings.simlines) this.drawSimlines(from, to, shown, front)
         for (const pass of [false, true])
             for (const o of visible) if (!isTiming(o) && front(o) === pass && shown(o)) this.drawObj(o, pass ? 1 : 0.35)
-        for (const o of visible) if (isTiming(o)) this.drawTiming(o)
-        for (const p of this.others) for (const o of visible) if (p.sel.has(o.id)) this.drawSelected(o, p.color)
-        for (const o of visible) if ((this.preview ?? editor.sel).has(o.id)) this.drawSelected(o)
-        this.drawGhost()
-        for (const p of this.others) this.drawOther(p)
-        this.drawCursor()
-        this.drawBounds()
-        if (this.box) this.drawBox(this.box)
-        this.drawScrollMark()
-        if (this.map) this.drawMap(this.map.end)
+        ctx.globalAlpha = 1
+        return visible
     }
 
     private drawBase() {

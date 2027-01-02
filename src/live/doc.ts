@@ -13,8 +13,15 @@ export interface ChatLine extends Said {
     /** Not at the server yet. */
     waiting?: boolean
 }
+/** The chart as it was before someone began to change it, in case they have to be sent away. */
+export interface Before {
+    score: Score
+    /** When that was, in ms. 0 if it was before this page came. */
+    at: number
+}
 /** So many of the latest messages are kept. */
 const LINES = 200
+const MAX_BEFORE = 30
 /** Others send what they like, so nothing about it is taken for granted. */
 const line = (id: string, c: Said, mine: boolean): ChatLine => ({
     id, mine, name: String(c.name ?? '').slice(0, 40), slot: Number.isInteger(c.slot) && c.slot >= 0 && c.slot < SLOTS ? c.slot : 0,
@@ -32,6 +39,10 @@ export class LiveDoc {
     private seen = new Set<string>()
     private count = 0
     private chat: ChatLine[] = []
+    /** By `me`. Nothing stands there for those who were at it before this page saw their first edit. */
+    readonly before = new Map<string, Before | undefined>()
+    /** Taking in edits from before this page came. */
+    replaying = false
 
     constructor(public agreed: Score, public agreedSong: Song | undefined, slot: number, private me: string, private onLocal: () => void) {
         this.ids = { slot, note: 1, other: OTHER_ID_BASE }
@@ -69,6 +80,7 @@ export class LiveDoc {
             if (this.seen.has(e.id)) continue
             this.seen.add(e.id)
             const { chat } = e.change
+            this.noteBefore(e)
             if (chat) {
                 const at = this.waiting.findIndex((w) => w.id === e.id)
                 if (at >= 0) this.waiting.splice(at, 1)
@@ -83,6 +95,17 @@ export class LiveDoc {
         }
         return others ? this.view() : undefined
     }
+    private noteBefore({ id, change }: Entry) {
+        const at = id.lastIndexOf(':')
+        const who = id.slice(0, at)
+        if (who === this.me || this.before.has(who)) return
+        if (id.slice(at + 1) !== '1' && !this.talked.has(who)) this.before.set(who, undefined)
+        // Words change nothing, so the first edit is still to come
+        else if (change.chat) this.talked.add(who)
+        else this.before.set(who, { score: this.agreed, at: this.replaying ? 0 : Date.now() })
+        if (this.before.size > MAX_BEFORE) this.before.delete(this.before.keys().next().value!)
+    }
+    private talked = new Set<string>()
     view() {
         return this.waiting.reduce((s, w) => attempt(s, w.change), this.agreed)
     }

@@ -19,11 +19,12 @@ export const sonolusPanel = (app: App): Node[] => {
         status.textContent = s
         status.classList.toggle('warn', bad)
     }
-    const go = button(t('web_sonolus_load'), () => {
+    const go = button(t('web_sonolus_load'), async () => {
         if (running) return running.abort()
         levelLink.text = input.value
         const level = parseLink(levelLink.text)
         if (!level) return say(t('web_sonolus_link'), true)
+        if (!(await app.mayLeave())) return
         byHand.hidden = true
         const mine = (running = new AbortController())
         go.textContent = t('cancel')
@@ -82,8 +83,9 @@ const manual = (app: App, level: LevelLink): Node[] => {
             chart = f
             pickChart.textContent = '✓ ' + t('open')
         }))
-        const pickSong = button(t('web_open_music'), () => {
+        const pickSong = button(t('web_open_music'), async () => {
             if (!chart) return toast(t('web_sonolus_chart_first'), true)
+            if (!(await app.mayLeave())) return
             void pickFile('').then((song) => song && app.openLevel({ info, chart: chart!, song }))
         }, 'primary')
         next.replaceChildren(

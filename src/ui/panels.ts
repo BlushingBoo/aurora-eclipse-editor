@@ -10,19 +10,20 @@ import { checks, stats, suggestedLife } from '../model/stats'
 import { Bpm, Hider, isGrouped, Note, Obj, ofKind, SpeedChange, TimeSig, TimeSkip, Waypoint } from '../model/types'
 import { writeLevel } from '../model/write'
 import { LANGUAGES, loadLanguage, t } from '../i18n'
-import { library } from '../store/library'
+import { HistoryClip, library } from '../store/library'
 import { defaultColors, resetModifiers, Settings, settings } from '../store/settings'
 import { NOTESKINS, PREVIEW_NOTESKINS, RES, STAGESKINS } from '../timeline/sprites'
 import type { App } from './app'
 import { picture } from './picture'
-import { ask, button, entry, h, iconButton, pickFile, toast } from './dom'
+import { clipPicture, PICTURE_HEIGHT, PICTURE_WIDTH } from './clipPicture'
+import { ask, askText, button, entry, h, iconButton, pickFile, toast } from './dom'
 import { exportPanel } from './exportPanel'
 import { openSfxDefaults } from './sfxDefaults'
 import { sonolusPanel } from './sonolusPanel'
 
 export type PanelId =
-    | 'menu' | 'chart' | 'properties' | 'layers' | 'moveLayer' | 'waypoints' | 'presets' | 'stats' | 'comments'
-    | 'settings' | 'preview' | 'history' | 'files' | 'sonolus' | 'live' | 'export' | 'bpm' | 'playback'
+    | 'menu' | 'chartMenu' | 'chart' | 'properties' | 'layers' | 'moveLayer' | 'waypoints' | 'presets' | 'stats' | 'comments'
+    | 'settings' | 'preview' | 'files' | 'sonolus' | 'live' | 'export' | 'bpm' | 'playback'
 
 export interface Panel {
     title: () => string
@@ -113,21 +114,45 @@ const beatOf = (app: App, tick: number) => {
     return `${m}:${+((tick - app.editor.timing.measureToTick(m)) / 480 + 1).toFixed(2)}`
 }
 
+const tile = (app: App, id: PanelId, label: string) => button(label, () => app.openPanel(id))
 const pasteClip = (app: App) => (clip: Clip) => {
     app.editor.startPaste(false, clip)
     if (settings.portrait) app.closePanel()
 }
-/** What was copied or cut lately, to paste again. */
-const copyHistory = (app: App) => {
-    const list = h('div', { className: 'list' })
+/** What was copied or cut lately, to paste again or to keep as a preset. */
+const copyHistory = (app: App, kept: () => void) => {
+    const list = h('div', { className: 'list clips' })
+    const urls: string[] = []
+    const forget = () => urls.splice(0).forEach((u) => URL.revokeObjectURL(u))
+    app.onPanelClose(forget)
+    const show = (c: HistoryClip) => {
+        const img = h('img', { alt: '', width: PICTURE_WIDTH, height: PICTURE_HEIGHT })
+        // Those from before there were pictures get one now
+        void Promise.resolve(c.picture ?? clipPicture(c.clip)).then((b) => {
+            if (!b) return
+            urls.push((img.src = URL.createObjectURL(b)))
+        }, () => undefined)
+        return img
+    }
+    const keep = async (clip: Clip) => {
+        const name = (await askText(t('web_preset_name'), t('name'), t('create_preset'), t('cancel'))).trim()
+        if (!name) return
+        await library.addPreset(name, clip)
+        toast(t('web_preset_made'))
+        kept()
+    }
     const fill = async () => {
         const clips = await library.clips()
+        forget()
         list.replaceChildren(
             ...clips.map((c) => {
                 const [from, to] = clipRange(c.clip)
-                return h('div', { className: 'item' },
-                    h('button', { type: 'button', className: 'main', onclick: () => pasteClip(app)(c.clip) }, `${c.clip.objs.length} (${from} … ${to})`),
+                const paste = () => pasteClip(app)(c.clip)
+                return h('div', { className: 'clip' },
+                    h('button', { type: 'button', className: 'shot', title: t('paste'), aria: { label: t('paste') }, onclick: paste }, show(c)),
+                    h('span', { className: 'main' }, `${c.clip.objs.length} (${from} … ${to})`),
                     h('small', {}, new Date(c.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+                    iconButton('preset', t('create_preset'), () => void keep(c.clip)),
                     iconButton('pin', t('web_pin'), () => void library.setClips(clips.map((x) => (x === c ? { ...x, pinned: !x.pinned } : x))).then(fill), c.pinned ? 'on' : ''),
                     iconButton('trash', t('remove'), () => void library.setClips(clips.filter((x) => x !== c)).then(fill)))
             }),
@@ -270,37 +295,42 @@ const composedValue = (app: App, o: Obj) => {
 // ---- all panels -------------------------------------------------------------
 
 export const PANELS: Record<PanelId, Panel> = {
+    // Sessions, files and what stays set from one chart to the next
     menu: {
         title: () => t('web_menu'),
-        body: (app) => {
-            const tile = (id: PanelId, label: string) => button(label, () => app.openPanel(id))
-            return [
-                h('div', { className: 'tiles' },
-                    button(t('new'), () => void app.newChart()),
-                    button(t('open'), () => void app.openChart()),
-                    button(t('web_save_chart'), () => void app.saveChart(), 'primary'),
-                    button(t('web_open_music'), () => void app.openMusic()),
-                    tile('files', t('open_recent')),
-                    tile('sonolus', t('web_sonolus')),
-                    tile('live', t('web_live')),
-                    button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
-                h('div', { className: 'tiles' },
-                    tile('chart', t('chart_properties')),
-                    tile('properties', t('note_properties')),
-                    tile('layers', t('layers')),
-                    tile('waypoints', t('waypoints')),
-                    tile('presets', t('presets')),
-                    tile('stats', t('statistics')),
-                    tile('comments', t('web_comments')),
-                    tile('playback', t('web_playback')),
-                    tile('preview', t('game_preview')),
-                    tile('export', t('web_export_video')),
-                    button(t('web_screenshot'), () => void app.screenshot()),
-                    tile('settings', t('settings'))),
-                // The license asks for this link wherever the editor is hosted
-                h('a', { className: 'hint', href: 'https://github.com/BlushingBoo/aurora-eclipse-editor', target: '_blank', rel: 'noopener' }, t('web_source')),
-            ]
-        },
+        body: (app) => [
+            h('div', { className: 'tiles' },
+                button(t('new'), () => void app.newChart()),
+                button(t('open'), () => void app.openChart()),
+                button(t('web_save_chart'), () => void app.saveChart(), 'primary'),
+                button(t('web_open_music'), () => void app.openMusic()),
+                tile(app, 'files', t('open_recent')),
+                tile(app, 'sonolus', t('web_sonolus')),
+                tile(app, 'live', t('web_live')),
+                button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
+            h('div', { className: 'tiles' },
+                tile(app, 'playback', t('web_playback')),
+                tile(app, 'preview', t('game_preview')),
+                tile(app, 'settings', t('settings'))),
+            // The license asks for this link wherever the editor is hosted
+            h('a', { className: 'hint', href: 'https://github.com/BlushingBoo/aurora-eclipse-editor', target: '_blank', rel: 'noopener' }, t('web_source')),
+        ],
+    },
+    // Only what belongs to the open chart
+    chartMenu: {
+        title: () => t('web_chart'),
+        body: (app) => [
+            h('div', { className: 'tiles' },
+                tile(app, 'chart', t('chart_properties')),
+                tile(app, 'properties', t('note_properties')),
+                tile(app, 'layers', t('layers')),
+                tile(app, 'waypoints', t('waypoints')),
+                tile(app, 'presets', t('presets')),
+                tile(app, 'stats', t('statistics')),
+                tile(app, 'comments', t('web_comments')),
+                tile(app, 'export', t('web_export_video')),
+                button(t('web_screenshot'), () => void app.screenshot())),
+        ],
     },
     chart: {
         title: () => t('chart_properties'),
@@ -391,16 +421,20 @@ export const PANELS: Record<PanelId, Panel> = {
         title: () => t('presets'),
         body: (app) => {
             const box = h('div', { className: 'list' })
+            const find = entry({ placeholder: t('search'), aria: { label: t('search') }, oninput: () => void fill() })
             const paste = pasteClip(app)
             const fill = async () => {
                 const presets = await library.presets()
+                const wanted = find.value.trim().toLowerCase()
+                const found = presets.filter((p) => p.name.toLowerCase().includes(wanted))
+                find.hidden = !presets.length
                 box.replaceChildren(
-                    ...presets.map((p) =>
+                    ...found.map((p) =>
                         h('div', { className: 'item' },
                             h('button', { type: 'button', className: 'main', onclick: () => paste(p.clip) }, p.name),
                             h('small', {}, String(p.clip.objs.length)),
                             iconButton('trash', t('remove'), () => void library.setPresets(presets.filter((x) => x !== p)).then(fill)))),
-                    ...(presets.length ? [] : [hint(t('no_presets'))]),
+                    ...(found.length ? [] : [hint(t(presets.length ? 'web_no_match' : 'no_presets'))]),
                 )
             }
             void fill()
@@ -408,14 +442,17 @@ export const PANELS: Record<PanelId, Panel> = {
             const save = async () => {
                 const clip = app.editor.copy()
                 if (!clip) return toast(t('web_nothing_selected'))
-                await library.setPresets([...(await library.presets()), { id: String(Date.now()), name: name.value.trim() || t('presets'), clip }])
-                name.value = ''
+                await library.addPreset(name.value.trim() || t('presets'), clip)
+                name.value = find.value = ''
                 await fill()
             }
-            return [box, h('div', { className: 'row' }, name, button(t('create_preset'), () => void save())), heading(t('copy_history')), copyHistory(app)]
+            const again = () => {
+                find.value = ''
+                void fill()
+            }
+            return [find, box, h('div', { className: 'row' }, name, button(t('create_preset'), () => void save())), heading(t('copy_history')), copyHistory(app, again)]
         },
     },
-    history: { title: () => t('copy_history'), body: (app) => [copyHistory(app)] },
     stats: {
         title: () => t('statistics'),
         refresh: ['score'],
