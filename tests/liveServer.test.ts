@@ -181,6 +181,11 @@ describe('the host', () => {
     })
     it('keeps out a program that has no key, also from the address of the host or an unknown one', async () => {
         for (const ip of [ben.ip, '']) {
+            if (!ip) {
+                const elsewhere = person('app0', '8.8.8.8', undefined)
+                expect((await elsewhere.call('join')).status).toBe(200)
+                await elsewhere.call('leave')
+            }
             const first = person('app1' + ip, ip, undefined)
             expect((await first.call('join')).status).toBe(200)
             expect(await ben.call('kick', { whom: first.me })).toMatchObject({ address: false, app: true })
@@ -190,9 +195,28 @@ describe('the host', () => {
             expect((await browser.call('join')).status).toBe(200)
             await browser.call('leave', { bye: true })
         }
-        const elsewhere = person('app3', '8.8.8.8', undefined)
-        expect((await elsewhere.call('join')).status).toBe(200)
-        await elsewhere.call('leave')
+        // Where the last one came from is unknown, so it could be this one
+        expect((await person('app3', '8.8.8.8', undefined).call('join')).status).toBe(403)
+    })
+    it('does not go by an address that changes all the time', async () => {
+        const at = (ip: string) => ({ ...person('roam', ip), me: id('roam') })
+        await at('7.7.7.1').call('join')
+        await at('7.7.7.1').sync()
+        await at('7.7.7.2').sync()
+        await at('7.7.7.1').sync()
+        expect(await ben.call('kick', { whom: id('roam') })).toMatchObject({ address: false, app: false })
+        expect((await at('7.7.7.3').call('join')).status).toBe(403)
+        const stranger = person('stranger', '7.7.7.1')
+        expect((await stranger.call('join')).status).toBe(200)
+        await stranger.call('leave')
+    })
+    it('looks past the proxy for the address', async () => {
+        const headers = (proxy: string) => ({ 'x-vercel-forwarded-for': proxy, 'x-real-ip': proxy, 'x-forwarded-for': proxy, 'cf-connecting-ip': '1.2.3.4' })
+        expect(addressOf(new Headers(headers('9.0.0.1')), room)).toBe(addressOf(new Headers(headers('9.0.0.2')), room))
+        const r = await call({ op: 'address', room }, { ...headers('9.0.0.1'), 'x-secret-client': 'password' })
+        expect(Object.keys(r.seen).sort()).toEqual(['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip', 'x-vercel-forwarded-for'])
+        expect(r.used).toBe(r.seen['cf-connecting-ip'])
+        expect(JSON.stringify(r)).not.toContain('1.2.3.4')
     })
     it('takes the addresses of one home as one', () => {
         const at = (ip: string) => addressOf(new Headers({ 'x-real-ip': ip }), room)

@@ -88,9 +88,14 @@ const whoIs = ({ me, key }) => {
     need(isId(me) && (key === undefined || isId(key)))
     return key === undefined ? me : 'k:' + key
 }
+/**
+ * Behind a proxy, Vercel puts the address of that proxy into its own headers and into `x-forwarded-for`,
+ * and it is another one from call to call. What the proxy says itself comes first.
+ */
+const ADDRESS = ['cf-connecting-ip', 'true-client-ip', 'x-forwarded-for', 'x-vercel-forwarded-for', 'x-real-ip']
 /** Where a call comes from, made unreadable and different in every room. Homes get a whole range of IPv6 addresses, so only its first half counts. */
-export const addressOf = (headers, room) => {
-    let ip = (headers.get('x-vercel-forwarded-for') ?? headers.get('cf-connecting-ip') ?? headers.get('x-real-ip') ?? headers.get('x-forwarded-for') ?? '').split(',')[0].trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, '')
+export const addressOf = (headers, room, names = ADDRESS) => {
+    let ip = (names.map((n) => headers.get(n)).find(Boolean) ?? '').split(',')[0].trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, '')
     if (ip.includes(':')) {
         const [a, b] = ip.split('::').map((x) => x.split(':').filter(Boolean))
         ip = (b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a).slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')
@@ -100,7 +105,8 @@ export const addressOf = (headers, room) => {
 
 /**
  * A program without a key has a new name each time it joins, so only its address can keep it out. Unlike a
- * whole address this can be the one of the host too, or an unknown one: browsers from there have keys.
+ * whole address this can be the one of the host too: browsers from there have keys. If nobody can tell the
+ * address, it goes for all such programs.
  */
 const keyless = (addr) => 'app:' + (addr ?? '')
 
@@ -188,20 +194,21 @@ const OPS = {
         const addr = addressOf(headers, room)
         const { rows } = await db.query(
             `update live_rooms set used = now() where id = $1
-             returning name, base, base_seq, host is distinct from $2 and exists (select 1 from live_bans b where b.room = $1 and b.mark in ($2, $3, $4)) as banned`, [room, who, addr, key === undefined ? keyless(addr) : null])
+             returning name, base, base_seq, host is distinct from $2 and exists (select 1 from live_bans b where b.room = $1 and b.mark = any($3::text[])) as banned`, [room, who, [who, addr, ...(key === undefined ? [keyless(addr), keyless()] : [])].filter(Boolean)])
         if (!rows.length) throw new Refusal(404, 'gone')
         if (rows[0].banned) throw new Refusal(403, 'kicked')
         return { slot: await takeSlot(db, room, me, who, addr), name: rows[0].name, doc: rows[0].base, seq: Number(rows[0].base_seq) }
     },
     /** Hands in edits, says where one is, and asks what is new. */
-    async sync(db, { room, me, key, since, entries = [], here, mail = [] }) {
+    async sync(db, { room, me, key, since, entries = [], here, mail = [] }, headers) {
         const who = whoIs({ me, key })
         need(isId(room) && Number.isSafeInteger(since) && areEntries(entries) && Array.isArray(mail) && mail.length <= 8)
         const place = JSON.stringify(here ?? {})
         need(place.length < 6000)
         const mine = await db.query(
-            `update live_people p set at = now(), here = $3 from live_rooms r
-             where p.room = $1 and p.me = $2 and coalesce(p.who, p.me) = $4 and r.id = p.room returning r.host = $4 as host`, [room, me, place, who])
+            // An address that changes from call to call says nothing about who it is, and would keep out the wrong people
+            `update live_people p set at = now(), here = $3, addr = case when p.addr = $5 then p.addr end from live_rooms r
+             where p.room = $1 and p.me = $2 and coalesce(p.who, p.me) = $4 and r.id = p.room returning r.host = $4 as host`, [room, me, place, who, addressOf(headers, room)])
         // Away for so long that the place went to someone else, or sent away
         if (!mine.rows.length) throw new Refusal(410, 'left')
         await append(db, room, mine.rows[0].host ? entries : forGuests(entries))
@@ -260,6 +267,12 @@ const OPS = {
         if (!next) return { missing: true }
         await db.query('update live_rooms set host = $2, host_left = null where id = $1 and host = $3', [room, next.who, who])
         return {}
+    },
+    /** To find out which headers tell the address on a host: what the caller's own look like, unreadable. */
+    async address(db, { room }, headers) {
+        need(isId(room))
+        const names = [...headers.keys()].filter((n) => /ip|for|addr|client/.test(n) && /^[\da-f.:, ]+$/i.test(headers.get(n)))
+        return { used: addressOf(headers, room), seen: Object.fromEntries(names.map((n) => [n, addressOf(headers, room, [n])])) }
     },
     /** The host sends someone away, who cannot come back while the room exists. */
     async kick(db, { room, me, key, whom }) {
