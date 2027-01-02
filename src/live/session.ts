@@ -275,7 +275,7 @@ export class LiveSession {
                 this.close()
                 return this.hooks.ended(why)
             }
-            if (why === 'other') console.warn('Edit together', e)
+            if (why === 'other') console.warn('Chart together', e)
             this.fails++
             this.failedAt = Date.now()
             if (this.fails > 1 && !this.offline) {

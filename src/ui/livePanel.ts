@@ -37,7 +37,7 @@ const joinRow = (app: App) => {
     return h('div', { className: 'row' }, link, go)
 }
 
-/** "Edit together": invites others to the open chart, shows who is there and holds all settings for that. */
+/** "Chart together": invites others to the open chart, shows who is there and holds all settings for that. */
 export const livePanel = (app: App): Node[] => {
     const { live, liveState } = app
     if (!live) {

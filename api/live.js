@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 /**
- * Keeps shared charts for "Edit together". Two to eight people send their edits here
+ * Keeps shared charts for "Chart together". Two to eight people send their edits here
  * and ask what the others did, over plain HTTP, since the host promises no open connections.
  *
  * Everything lies in the app's Postgres database (`DATABASE_URL`, see cursor-app.json),

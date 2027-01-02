@@ -27,7 +27,7 @@ npm run build    # type check, then a static site in dist/
 | `src/audio` | Playback, hit sounds, MP3 cutter |
 | `src/timing` | Timing editor: tempo sections, spectrogram |
 | `src/tempoDetect` | Beat and tempo detection from Next SEKAI Editor. Its model is in `public/tempo-detect` and loads on first use |
-| `src/live` | Editing together |
+| `src/live` | Charting together |
 | `src/preview` | Bowl preview, video export |
 | `src/ui` | Layout, fan-out buttons, panels, keyboard |
 | `src/i18n` | `*.json` comes from MMW4A (`scripts/import-desktop-strings.mjs`), `web.ts` holds the web-only strings |
@@ -57,9 +57,9 @@ A link to the editor can open a level right away: `?level=131` for level 131 on 
 
 Sonolus servers do not let other websites read them, so the editor fetches levels through a small function on its own host, [api/sonolus.js](api/sonolus.js). Vercel runs it as it is, `npm run dev` and `npm run preview` do too. On a host that only serves files the editor explains how to fetch a level by hand. The function only reaches `sonolus.com` and its subdomains; the environment variable `SONOLUS_HOSTS` adds more, separated by commas.
 
-## Edit together
+## Chart together
 
-Up to eight people can edit one chart at the same time ("Edit together" in the menu at the top left). Whoever has the invite link, `?live=…`, can edit, by opening it or by pasting it into that menu. The same menu holds all settings for it.
+Up to eight people can edit one chart at the same time ("Chart together" in the menu at the top left). Whoever has the invite link, `?live=…`, can edit, by opening it or by pasting it into that menu. The same menu holds all settings for it.
 
 - [api/live.js](api/live.js) keeps the shared charts in a Postgres database, which it finds through `DATABASE_URL`. `cursor-app.json` asks the host for one. The tables make themselves. `npm run dev` and `npm run preview` use a database in memory instead.
 - There are no open connections. Each browser asks for news over plain HTTP: about once a second (0.2 to 2 seconds, as everyone likes) while someone else is there and something happens, every 3 seconds when nothing does, every 6 seconds when alone for a while, and every 10 seconds from a tab in the background.
