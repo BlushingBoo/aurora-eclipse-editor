@@ -1441,15 +1441,47 @@ export class App {
             await library.addRecent({ ...file, dirty: old.dirty }).catch(() => undefined)
             // One after the other, if the host opens several
             const text = named('web_live_chart_new', name).replace('{old}', () => file.name.replace(/\.gz$/, ''))
-            const before = this.offers
-            await (this.offers = before.then(async () => {
-                if (await ask(text, t('web_save_chart'), t('web_live_chart_skip'))) download(file.chart, file.name)
-            }))
+            await this.offer(text, file)
         } catch (e) {
             console.warn('The old chart', e)
         }
     }
-    private offers = Promise.resolve()
+    /** The host has changed the song, which someone may want to go on with in a copy of their own. */
+    private async offerBefore(song: Song, score: Score) {
+        const { musicId, musicName } = this.session
+        if (!musicId || musicId === song.id || score.objs.size <= 2) return
+        try {
+            // Under a name of its own, by which the editor finds the old song again
+            const title = (musicName ?? '').replace(/\.\w{2,4}$/, '').replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').slice(0, 60)
+            const file = { ...this.saved(new Blob()), name: `${this.base()} (${title || 'song'}).gz` }
+            file.chart = await gzip(JSON.stringify(writeLevel(score, settings.density)))
+            if (await this.offer(named('web_live_song_new', song.name), file)) await library.addRecent(file)
+        } catch (e) {
+            console.warn('The chart with the old song', e)
+        }
+    }
+    /** Lets someone download a chart that the host replaced, and then its song, unless that is a file here already. */
+    private offer(text: string, file: SavedFile) {
+        const { musicId, musicName = '' } = file
+        // Looked up now, as the browser may let go of it while the question is open
+        const found = musicId && !this.onDevice.has(musicId) ? library.music(musicId).catch(() => undefined) : undefined
+        const answer = this.offers.then(async () => {
+            const song = await found
+            const songName = song && (await songFileName(song, musicName))
+            if (!(await ask(text, t('web_save_chart'), t('web_live_chart_skip')))) return false
+            download(file.chart, file.name)
+            if (song && musicId && !this.onDevice.has(musicId) && (await ask(named('web_live_song_too', musicName || songName!), t('web_save_song'), t('web_live_chart_skip')))) {
+                download(song, songName!)
+                await this.keepOnDevice(musicId)
+                this.editor.emit('file')
+            }
+            return true
+        })
+        // The next question comes in any case
+        this.offers = answer.then(() => undefined, () => undefined)
+        return answer
+    }
+    private offers: Promise<void> = Promise.resolve()
     private get openNow() {
         return { score: this.editor.score, file: this.saved(new Blob()), dirty: this.editor.dirty }
     }
@@ -1527,7 +1559,11 @@ export class App {
             },
             changed: () => this.showLive(),
             chat: () => (this.chat.update(), this.touchSession()),
-            song: (song) => void this.wantSong(song),
+            score: () => this.editor.score,
+            song: (song, before) => {
+                if (song && before) void this.offerBefore(song, before)
+                void this.wantSong(song)
+            },
             songFile: async (id) => (id === this.session.musicId ? library.music(id) : undefined),
             gotSong: (song, file) => void this.keepSong(song, file),
             ended: (why) => {

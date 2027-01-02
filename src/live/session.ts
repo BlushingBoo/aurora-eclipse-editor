@@ -95,8 +95,10 @@ export interface LiveHooks {
     changed: () => void
     /** Messages came, or one's own reached the server. */
     chat: () => void
-    /** The chart has got a song, maybe one that is missing here, or has none any more. */
-    song: (song?: Song) => void
+    /** The chart as it is here right now. */
+    score: () => Score
+    /** The chart has got a song, maybe one that is missing here, or has none any more. `before` is the chart without the news that came with it, if it still is the same chart. */
+    song: (song?: Song, before?: Score) => void
     songFile: (id: string) => Promise<Blob | undefined>
     gotSong: (song: Song, file: Blob) => void
     ended: (why: LiveError['why']) => void
@@ -342,17 +344,19 @@ export class LiveSession {
     flush() {
         if (!this.heldBack.length || (this.running && this.hooks.busy())) return
         const news = this.heldBack.splice(0)
+        const before = this.hooks.score()
         const next = this.doc.receive(news)
         if (!this.running) return
         if (news.some((e) => e.change.chat)) this.hooks.chat()
-        if (next) this.hooks.adopt(next, this.doc.takeNewChart())
-        this.noteSong()
+        const chart = next && this.doc.takeNewChart()
+        if (next) this.hooks.adopt(next, chart)
+        this.noteSong(chart ? undefined : before)
     }
-    private noteSong() {
+    private noteSong(before?: Score) {
         const { song } = this.doc
         if ((song?.id ?? '') === this.lastSong) return
         this.lastSong = song?.id ?? ''
-        this.hooks.song(song)
+        this.hooks.song(song, before)
     }
     /** Asks someone who has it for the song. */
     async fetchSong(song: Song, from: string) {
