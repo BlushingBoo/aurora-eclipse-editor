@@ -15,7 +15,8 @@ interface Spot {
 }
 
 type Drag =
-    | { kind: 'pending'; hit?: Obj }
+    /** `gutter`: only a box can come of it, and a tap still puts the cursor there. */
+    | { kind: 'pending'; hit?: Obj; gutter?: boolean }
     | { kind: 'move'; base: Score; anchor: number; from: Spot }
     | { kind: 'box'; box: Box; mode: PickMode; mods: Mod[] }
     | { kind: 'place' }
@@ -54,7 +55,9 @@ const HEAR_AFTER = 110
  * scroll as well, or zoom when they spread. Tapping a gutter twice brings up a map on
  * which the next drag races through the whole chart, as do three fingers. Nothing is
  * committed before the finger lifts, so a second finger can still turn the
- * gesture into a scroll without leaving a note behind.
+ * gesture into a scroll without leaving a note behind. While something is active that
+ * selects, a box can begin on a gutter too, and a second finger on the other gutter
+ * scrolls without ending the box.
  */
 export class TimelineInput {
     private fingers = new Map<number, Finger>()
@@ -66,6 +69,8 @@ export class TimelineInput {
     private ctrl = false
     private alt = false
     private pinch?: { y0: number; y: number; apart: Finger; gap0: number; mode: '' | 'scroll' | 'zoom'; zoom: number; anchorTick: number }
+    /** The finger that scrolls while another one draws a box. */
+    private aside?: { id: number; y: number }
     /** The map is up and waits for the drag that it is meant for. */
     private mapped = false
     private gutterTap = { time: -Infinity, y: 0, cursor: 0 }
@@ -153,6 +158,15 @@ export class TimelineInput {
             drag.moved = true
             return this.seekTo(p)
         }
+        if (this.fingers.size === 1 && !this.aside && (drag?.kind === 'box' || (drag?.kind === 'pending' && !drag.hit)) && this.selecting) {
+            const side = view.gutterSide(p.x)
+            if (side && side !== view.gutterSide(this.start.x)) {
+                // The box begins where the finger came down, not where the chart has moved by the time it is big enough to see
+                if (drag.kind === 'pending') this.beginBox(this.last)
+                this.aside = { id: e.pointerId, y: p.y }
+                return
+            }
+        }
         this.touch = e.pointerType === 'touch'
         this.heard = undefined
         this.pressed = performance.now()
@@ -211,6 +225,14 @@ export class TimelineInput {
         if (this.ctrl) return box ? 'add' : 'toggle'
         return PICKS.find(([m]) => mods.has(m))?.[1]
     }
+    /** Something is active that is there for selecting, and not only the tool. */
+    private get selecting() {
+        return this.editor.selectHeld || !!this.pickMode(true)
+    }
+    private beginBox(p: Finger) {
+        const t = this.view.tickAt(this.start.y)
+        this.drag = { kind: 'box', ...this.boxMods(), box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
+    }
     private boxMods(): { mode: PickMode; mods: Mod[] } {
         const mode = this.pickMode(true)
         return { mode: mode ?? 'replace', mods: mode ? [] : this.editor.editMods }
@@ -232,6 +254,11 @@ export class TimelineInput {
         tap.cursor = editor.cursor
         if (view.onHandle(p.x, p.y, this.touch)) {
             this.drag = { kind: 'cursor' }
+            return
+        }
+        if (gutter && this.selecting && !editor.pasting) {
+            if (editor.selectHeld) editor.selectUsed = true
+            this.drag = { kind: 'pending', gutter }
             return
         }
         if (gutter) {
@@ -289,13 +316,19 @@ export class TimelineInput {
         const p = this.point(e)
         if (e.pointerType === 'mouse' && !this.fingers.size) {
             this.last = p
+            this.readKeys(e)
             const gutter = this.view.inGutter(p.x)
             this.view.hover = gutter ? undefined : this.spot(p)
             const hit = !gutter && this.view.hit(p.x, p.y, false)
-            this.view.canvas.style.cursor = gutter ? 'ns-resize' : hit ? 'pointer' : this.editor.activeTool === 'select' || this.editor.picking ? 'default' : 'crosshair'
+            this.view.canvas.style.cursor = gutter ? (this.selecting && !this.editor.pasting ? 'default' : 'ns-resize') : hit ? 'pointer' : this.editor.activeTool === 'select' || this.editor.picking ? 'default' : 'crosshair'
             if (this.editor.pasting) this.previewPaste(p)
             this.stepped.clear()
             return this.view.invalidate()
+        }
+        if (this.aside?.id === e.pointerId) {
+            this.view.scrollBy(p.y - this.aside.y)
+            this.aside.y = p.y
+            return this.update(this.last)
         }
         if (!this.fingers.has(e.pointerId)) return
         this.fingers.set(e.pointerId, p)
@@ -328,10 +361,7 @@ export class TimelineInput {
                     }
                     view.moving = true
                     this.heard = hit.tick
-                } else {
-                    const t = view.tickAt(this.start.y)
-                    this.drag = { kind: 'box', ...this.boxMods(), box: { x0: this.start.x, x1: p.x, tick0: t, tick1: t } }
-                }
+                } else this.beginBox(p)
                 return this.update(p)
             }
             case 'move': {
@@ -374,6 +404,7 @@ export class TimelineInput {
     }
 
     private up(e: Press, cancelled = false) {
+        if (this.aside?.id === e.pointerId) return void (this.aside = undefined)
         const known = this.fingers.delete(e.pointerId)
         if (this.racing) {
             if (this.fingers.size) return this.steadyRace()
@@ -420,6 +451,10 @@ export class TimelineInput {
         const p = this.last
         switch (drag.kind) {
             case 'pending':
+                if (drag.gutter) {
+                    this.tappedGutter()
+                    return this.seekTo(p)
+                }
                 return this.tap(drag.hit, e)
             case 'move': {
                 const next = editor.score
@@ -516,7 +551,7 @@ export class TimelineInput {
             this.hideMap()
         }
         this.view.moving = this.view.scrolling = false
-        this.drag = undefined
+        this.drag = this.aside = undefined
         this.primary = undefined
         this.view.box = this.view.preview = undefined
         if (!this.editor.pasting) this.view.ghost = undefined
