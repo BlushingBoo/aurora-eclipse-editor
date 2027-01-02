@@ -24,7 +24,7 @@ export interface FanOptions {
     aligned?: boolean
     /** At the bottom of the screen, every row starts as far to the side as it can instead of around the middle. */
     lean?: boolean
-    /** At the bottom of the screen, aligned rows start straight beside the button and wind around its top in a tight half circle. The outer row sits in the gaps of the inner one. */
+    /** Two rows that wind around the button, straight beside it at first where it is at the bottom of the screen. The outer one comes as close as the inner one lets it. */
     wrap?: boolean
     /** The inner row spans the half circle around the button. */
     half?: boolean
@@ -294,8 +294,8 @@ export class Fan {
         })
     }
     /**
-     * Where there is another row of buttons below, the arcs start down there, beneath
-     * the button, and wind around its side. That keeps all of it on the thumb's side.
+     * Where there is another row of buttons below, a few choices fit close around the button.
+     * They start straight beside it and go up, which keeps all of it on the thumb's side.
      */
     private aroundSpots(rows: unknown[][]): [number, number][] | undefined {
         const c = this.center()
@@ -307,64 +307,70 @@ export class Fan {
         this.near = true
         return rows.flatMap((row, k) => {
             const r = radius(k)
-            const from = Math.PI + Math.asin(Math.min(1, room / r))
             return row.map((_, i): [number, number] => {
-                const a = from - (GAP / r) * i
+                const a = Math.PI - (GAP / r) * i
                 return [c.x + Math.cos(a) * r * sign, c.y - Math.sin(a) * r]
             })
         })
     }
-    /** The first of each row stand side by side. Every further one comes as close to the button as the gap before its neighbour lets it. */
-    private nestedRows(rows: unknown[][], c: { x: number; y: number }, sign: number, radius: number, from: number, step: number) {
+    /**
+     * The first of each row stand side by side. The next and the last of the outer row sit in the first
+     * and the last gap of the inner one, and the rest spread evenly between them, as near as they can be.
+     */
+    private nestedRows(inner: number, outer: number, c: { x: number; y: number }, sign: number, radius: number, from: number, step: number) {
         const spot = (deg: number, r: number): [number, number] => [c.x + Math.cos((deg * Math.PI) / 180) * r * sign, c.y - Math.sin((deg * Math.PI) / 180) * r]
-        const apart = GAP + 4
-        const taken: [number, number][] = []
-        return rows.map((row, k) =>
-            row.map((_, i) => {
-                let best = { deg: from - step * i, r: radius + (GAP + 6) * k }
-                if (k && i) {
-                    best.r = Infinity
-                    for (let deg = from - step * (i - 1); deg >= from - step * i; deg--) {
-                        let r = radius
-                        while (taken.some(([x, y]) => Math.hypot(x - spot(deg, r)[0], y - spot(deg, r)[1]) < apart)) r++
-                        if (r < best.r) best = { deg, r }
-                    }
-                }
-                const at = spot(best.deg, best.r)
-                taken.push(at)
-                return at
-            }),
-        )
+        const first = Array.from({ length: inner }, (_, i) => spot(from - step * i, radius))
+        const second = [spot(from, radius + GAP + 6)]
+        /** How near the button something can be at an angle without touching the others. */
+        const near = (deg: number, others: [number, number][], apart: number) => {
+            let r = radius
+            while (others.some(([x, y]) => Math.hypot(x - spot(deg, r)[0], y - spot(deg, r)[1]) < apart)) r++
+            return r
+        }
+        const inGap = (gap: number) => {
+            let best = { deg: 0, r: Infinity }
+            for (let deg = from - step * gap; deg >= from - step * (gap + 1); deg--) {
+                const r = near(deg, [...first, ...second], GAP + 4)
+                if (r < best.r) best = { deg, r }
+            }
+            return best
+        }
+        const [a, b] = [inGap(0), inGap(inner - 2)]
+        for (let i = 1; i < outer; i++) {
+            const deg = a.deg + ((b.deg - a.deg) * (i - 1)) / (outer - 2)
+            second.push(spot(deg, i === 1 ? a.r : i === outer - 1 ? b.r : near(deg, first, GAP - 4)))
+        }
+        return [first, second]
     }
     /** Arcs around the button that open towards the middle of the screen. */
     private arcSpots(rows: unknown[][]): [number, number][] {
         const c = this.center()
         if (innerHeight < 480 && rows.flat().length > 5) return this.columnSpots(rows)
         const low = c.y > innerHeight * 0.62
-        const around = low && this.o.lean && !this.o.aligned && this.aroundSpots(rows)
+        const around = low && this.o.lean && !this.o.wrap && this.aroundSpots(rows)
         if (around) return around
         const sign = this.o.side === 'left' ? 1 : -1
         // Corner buttons sweep a quarter, and further the closer they are to the middle
         const edge = sign > 0 ? c.x : innerWidth - c.x
         const inward = Math.min(1, edge / (innerWidth / 2))
-        const wrap = low && !!this.o.wrap
+        const { wrap } = this.o
         const [a0, most] = low ? [4, wrap ? 180 : 162] : c.y < innerHeight * 0.3 ? [-80, 25] : [-62, 62]
         // The left thumb should not have to reach over to the right, so there the fans near the middle lean left
         const aim = low ? 48 + (sign > 0 ? 77 : 42) * inward : 0
         const out: [number, number][] = []
         const placed: [number, number][][] = []
         let radius = FIRST
-        if (this.o.aligned) {
+        if (this.o.aligned || wrap) {
             // The outermost row must fit as well
             const last = () => radius + (GAP + 6) * (rows.length - 1)
-            const gaps = Math.max(...rows.map((r) => r.length)) - 1
+            const gaps = (wrap ? rows[0].length : Math.max(...rows.map((r) => r.length))) - 1
             const end = () => Math.min(most, (Math.acos(Math.max(-1, Math.min(1, (ORB / 2 + 10 - edge) / last()))) * 180) / Math.PI)
             const sweep = () => (GAP * gaps * 180) / Math.PI / radius
             // Leaning to the side only works with a short arc
             while (sweep() > (low && this.o.lean && !wrap ? Math.min(100, end() - a0) : end() - a0) && radius < 200) radius += 2
             const from = Math.min(end(), Math.max(a0 + sweep(), low && this.o.lean ? 180 : aim + sweep() / 2))
             const step = sweep() / gaps
-            if (wrap) placed.push(...this.nestedRows(rows, c, sign, radius, from, step))
+            if (wrap) placed.push(...this.nestedRows(rows[0].length, rows[1].length, c, sign, radius, from, step))
             else rows.forEach((row, k) =>
                 placed.push(
                     row.map((_, i) => {

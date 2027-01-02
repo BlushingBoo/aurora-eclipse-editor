@@ -14,7 +14,7 @@ export type Mod =
     | 'skip' | 'hidden' | 'tick-none'
     | 'sfx-1' | 'sfx-2' | 'sfx-3' | 'sfx-4' | 'sfx-0'
     | 'conn-1' | 'conn-2' | 'conn-3' | 'conn-4' | 'conn-0'
-    | 'ease' | 'sub'
+    | 'ease' | 'sub' | 'plain-none'
     /** Z in halves, for buttons: the simline of notes, and what kind of speed, skip or hider a modifier is. */
     | 'sim' | 'type'
     | `by+${Amount}` | `by-${Amount}`
@@ -45,8 +45,8 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
 
     const exact = mod.startsWith('by') ? +mod.slice(2) : 0
     const step = exact || STEP[mod]
-    // The reset of the subtyping fan also takes back the easing and the type, which sit with the values
-    const reset = mod === 'reset' || mod === 'tick-none'
+    // The reset of the values fan takes back what sits there with the steps: the easing and the type
+    const reset = mod === 'reset' || mod === 'plain-none'
     if (o.kind === 'speed') {
         if (mod === 'ease') d.patch(o, { ease: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { add: true })
@@ -65,7 +65,7 @@ export const applyMod = (d: Draft, id: number, mod: Mod): void => {
         if (mod === 'ease') d.patch(o, { ease: true })
         else if (mod === 'sub' || mod === 'type') d.patch(o, { mult: true })
         else if (reset) d.patch(o, { ease: false, mult: false })
-        else if (step) d.patch(o, { opacity: Math.min(100, Math.max(o.sub && !o.mult ? -100 : 0, o.opacity + Math.round(step * (exact ? 100 : 10)))) })
+        else if (step) d.patch(o, { opacity: Math.min(100, Math.max(-100, o.opacity + Math.round(step * (exact ? 100 : 10)))) })
         return
     }
 

@@ -41,8 +41,8 @@ const FAMILIES: Mod[][] = [
     ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none', 'hidden'],
     ['win-perfect', 'win-great', 'win-good', 'win-none'],
     ['skip', 'hidden', 'tick-none'],
-    // The reset of the subtyping fan covers these as well
-    ['tick-none', 'ease'], ['tick-none', 'type'], ['tick-none', 'sim'], ['tick-none', 'sub'],
+    // What the reset of the same fan covers
+    ['tick-none', 'sim'], ['tick-none', 'sub'], ['plain-none', 'ease'], ['plain-none', 'type'], ['plain-none', 'sub'],
     ['sfx-0', 'sfx-1', 'sfx-2', 'sfx-3', 'sfx-4'],
     ['conn-0', 'conn-1', 'conn-2', 'conn-3', 'conn-4'],
     ['big+', 'big-', 'small+', 'small-', ...STEP_MODS],
@@ -302,12 +302,10 @@ export class App {
             c('flick-right', t('right'), { img: skin('timeline_flick_right'), color: '#ff9a3a' }),
             c('flick-none', t('web_reset'), { glyph: 'flick-none' }),
         ]], ['flick-up', 'flick-left', 'flick-down', 'flick-right', 'flick-none'], { cross: true })
-        const hidden = () => c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' })
-        const skip = () => c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' })
         add('web_subtyping', () => picture(skin('timeline_hold_step_normal')), () => [
             [
-                // In portrait the arc starts beneath the button, and the first two trade places
-                ...(this.root.className === 'bottom' ? [skip(), hidden()] : [hidden(), skip()]),
+                c('hidden', t('hidden'), { img: skin('timeline_hold_step_hidden'), color: '#4de0ff' }),
+                c('skip', t('skip'), { img: skin('timeline_hold_step_skipped'), color: '#ff4d4d' }),
                 c('tick-none', t('web_reset'), { glyph: 'tick-none' }),
             ],
             [
@@ -342,16 +340,17 @@ export class App {
             used: () => this.editor.selectUsed,
         })
         add('web_values', () => picture(skin('speed_change_positive')), () => [
-            // Every step has its plus right behind its minus, the finest ones first
+            // The pluses wind around the minuses, the finest steps first
             [
                 c('ease', t('web_ease'), { img: skin('speed_change_positive_ease_start') }),
                 ...AMOUNTS.map((a) => c(`by-${a}`, `−${a}`, { text: '−' + String(a).replace('0.', '.') })),
             ],
             [
                 c('type', t('web_subtype'), { img: tl('timeline_speed_addition') }),
+                c('plain-none', t('web_reset'), { glyph: 'plain-none' }),
                 ...AMOUNTS.map((a) => c(`by+${a}`, `+${a}`, { text: '+' + String(a).replace('0.', '.') })),
             ],
-        ], [...STEP_MODS, 'ease', 'type'], { aligned: true, lean: true, wrap: true })
+        ], [...STEP_MODS, 'ease', 'type', 'plain-none'], { lean: true, wrap: true })
         return left
     }
 
@@ -656,6 +655,7 @@ export class App {
         }
         if (names[m]) return t(names[m]!)
         if (m === 'flick-none' || m === 'tick-none') return `${t(m === 'flick-none' ? 'flick' : 'web_subtyping')}: ${t('web_reset')}`
+        if (m === 'plain-none') return `${t('web_values')}: ${t('web_reset')}`
         if (m.startsWith('by')) return m.slice(2).replace('-', '−')
         if (family === 'flick') return t('flick_' + arg)
         if (family === 'win') return arg === 'none' ? `${t('web_early')}: ${t('web_reset')}` : t(arg)

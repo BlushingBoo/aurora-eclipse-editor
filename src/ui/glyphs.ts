@@ -44,6 +44,7 @@ const GLYPHS = {
     'win-none': line('M27 5v8h-8M26.5 13A11.5 11.5 0 1 0 27.5 19') + line('M16 22V11.5M12.5 15 16 11.5l3.5 3.5', 'rl'),
     'flick-none': line('M27 5v8h-8M26.5 13A11.5 11.5 0 1 0 27.5 19') + '<path class="p" d="M16 10.5c3 3 4 5 4 7a4 4 0 0 1-8 0c0-2 1-4 4-7z"/>',
     'tick-none': line('M27 5v8h-8M26.5 13A11.5 11.5 0 1 0 27.5 19') + '<circle class="gr" cx="16" cy="16.5" r="4"/>',
+    'plain-none': line('M27 5v8h-8M26.5 13A11.5 11.5 0 1 0 27.5 19') + line('M16 12v9M11.5 16.5h9', 'gr'),
     'sfx-0': line('M27 5v8h-8M26.5 13A11.5 11.5 0 1 0 27.5 19') + '<path class="o" d="M11 14.5h2.5l3.5-3v10l-3.5-3H11z"/>' + line('M20 14.5v4', 'gl'),
     'sfx-edit': '<path class="o" d="M2 9h4.5L13 3.5v17L6.5 15H2z"/>' + line('M17 8.5a5 5 0 0 1 0 7', 'gl') + line('M14 29l1-4.5L25.5 14l3.5 3.5L18.5 28z'),
     reset: line('M27 5v8h-8M26.5 13A11.5 11.5 0 1 0 27.5 19'),

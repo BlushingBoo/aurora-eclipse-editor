@@ -93,7 +93,7 @@ const same = (r: ReturnType<typeof room>) => {
 
 const ROUNDS = +(process.env.ROUNDS ?? 40)
 const TOOLS: Tool[] = ['speed', 'skip', 'nhider', 'chider']
-const MODS: Mod[] = ['flick-up', 'flick-none', 'win-great', 'skip', 'hidden', 'tick-none', 'sfx-2', 'conn-3', 'ease', 'sim', 'type', 'mark', 'reset', 'delete']
+const MODS: Mod[] = ['flick-up', 'flick-none', 'win-great', 'skip', 'hidden', 'tick-none', 'sfx-2', 'conn-3', 'ease', 'sim', 'type', 'plain-none', 'mark', 'reset', 'delete']
 const act = (e: Editor, r: () => number) => {
     const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)]
     const [tick, lane] = [Math.floor(r() * 32) * 240, Math.floor(r() * 9) - 4]

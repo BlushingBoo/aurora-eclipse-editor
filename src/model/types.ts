@@ -70,7 +70,7 @@ export interface TimeSkip extends Grouped {
 export interface Hider extends Grouped {
     kind: 'hider'
     connector: boolean
-    /** Percent. May leave 0..100 for additive sublayer hiders. */
+    /** Percent. From -100 to 100. */
     opacity: number
     ease: boolean
     mult: boolean
