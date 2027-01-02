@@ -51,6 +51,8 @@ Bluetooth headphones play everything late, music and sounds alike, and browsers 
 
 The keyboard follows MMW4A. Modifier keys act right away on the note under the mouse or on the selection, unless the settings say that modifiers change it by "Neither": then, as in MMW4A, a key has to be held while clicking a note, placing one or drawing a box. In addition, `0` picks the waypoint tool, Page Up and Page Down jump between waypoints, and `` ` `` shows all layers where the browser keeps Ctrl+Tab for itself.
 
+Charts do not contain their song. "Download song" in the menu at the top left saves the open one as a file, if it came from a level, from someone else or from cutting. It is not there for a song that was opened from a file, or was downloaded before.
+
 ## Load from Sonolus
 
 A link to the editor can open a level right away: `?level=131` for level 131 on coconut.sonolus.com, or `?level=` followed by any level link, such as `?level=https://coconut.sonolus.com/aurora-eclipse/levels/coconut-aurora-eclipse-131`. "Copy editor link" in the "Load from Sonolus" panel makes them.

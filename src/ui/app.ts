@@ -8,7 +8,7 @@ import { gzip } from '../model/entities'
 import { isGrouped, newScore, ofKind, Score } from '../model/types'
 import { drawBackdrop } from '../preview/backdrop'
 import { PREVIEW_ASSETS, forgetTints, Stage } from '../preview/stage'
-import { download, library, SavedFile, Session } from '../store/library'
+import { download, library, SavedFile, Session, songFileName } from '../store/library'
 import { borrowLook, defaultLook, onSettings, returnLook, setPortrait, settings } from '../store/settings'
 import { image, loaded, onSprite, RES } from '../timeline/sprites'
 import { keyTargets, TimelineInput } from '../timeline/input'
@@ -1086,6 +1086,7 @@ export class App {
 
     private async restore() {
         try {
+            for (const id of await library.onDevice()) this.onDevice.add(id)
             const s = await library.session()
             if (!s) return this.editor.load(newScore(), '')
             this.session = s
@@ -1238,6 +1239,26 @@ export class App {
         await library.addRecent(this.saved(chart)).catch(() => undefined)
         toast(t('web_saved'))
     }
+    /** Songs that are files on this device already. The others are only in the storage of the browser. */
+    private readonly onDevice = new Set<string>()
+    private keepOnDevice(id: string) {
+        this.onDevice.add(id)
+        return library.addOnDevice(id).catch(() => undefined)
+    }
+    /** Whether the open song came from a level, another person or a cut, and was not downloaded yet. */
+    get songToDownload() {
+        const { musicId } = this.session
+        return !!musicId && !this.onDevice.has(musicId)
+    }
+    async downloadSong() {
+        const { musicId, musicName } = this.session
+        const song = musicId && (await library.music(musicId).catch(() => undefined))
+        if (!song) return toast(t('error_load_music_file'), true)
+        download(song, await songFileName(song, musicName ?? ''))
+        await this.keepOnDevice(musicId)
+        toast(t('web_saved'))
+        this.editor.emit('file')
+    }
     async openMusic() {
         if (!(await this.maySong())) return
         const f = await pickFile(AUDIO_TYPES)
@@ -1254,6 +1275,8 @@ export class App {
         }
         // Awaited first: autosaving puts a new object in `this.session`, and the old one must not get the song
         const id = await library.addMusic(f, name).catch(() => void toast(t('web_storage_full'), true))
+        // Only what someone picked or dropped is a file. Levels and cuts come as plain data
+        if (id && f instanceof File) await this.keepOnDevice(id)
         // With the shared song missing here, this is only one's own copy of it
         const mine = !!this.live && (!this.live.host || !!this.songMissing)
         this.session.musicId = id ?? undefined

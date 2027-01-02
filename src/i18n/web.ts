@@ -43,6 +43,7 @@ export const WEB: Record<string, Row> = {
     web_chart: ['Chart', 'Chart', '譜面', '채보', 'Чарт', 'Chart', 'Chart'],
     web_menu: ['Menu', 'Menú', 'メニュー', '메뉴', 'Меню', 'Menü', 'Menu'],
     web_save_chart: ['Download chart (.gz)', 'Descargar chart (.gz)', '譜面を保存 (.gz)', '채보 저장 (.gz)', 'Скачать чарт (.gz)', 'Chart indir (.gz)', 'Tải chart (.gz)'],
+    web_save_song: ['Download song', 'Descargar canción', '曲を保存', '곡 저장', 'Скачать песню', 'Şarkıyı indir', 'Tải bài hát'],
     web_open_music: ['Open song', 'Abrir canción', '曲を開く', '곡 열기', 'Открыть песню', 'Şarkı aç', 'Mở bài hát'],
     web_no_music: ['No song attached', 'Sin canción', '曲が未設定です', '곡이 없습니다', 'Песня не выбрана', 'Şarkı yok', 'Chưa có bài hát'],
     web_autosaves: ['Autosaves', 'Autoguardados', '自動保存', '자동 저장', 'Автосохранения', 'Otomatik kayıtlar', 'Bản tự lưu'],

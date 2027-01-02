@@ -309,6 +309,7 @@ export const PANELS: Record<PanelId, Panel> = {
     // Sessions, files and what stays set from one chart to the next
     menu: {
         title: () => t('web_menu'),
+        refresh: ['file'],
         body: (app) => [
             h('div', { className: 'tiles' },
                 button(t('new'), () => void app.newChart()),
@@ -318,7 +319,8 @@ export const PANELS: Record<PanelId, Panel> = {
                 tile(app, 'files', t('open_recent')),
                 tile(app, 'sonolus', t('web_sonolus')),
                 tile(app, 'live', t('web_live')),
-                button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong())),
+                button(`${t('web_cut_tab')}/${t('web_timing')}`, () => app.openSong()),
+                ...(app.songToDownload ? [button(t('web_save_song'), () => void app.downloadSong())] : [])),
             h('div', { className: 'tiles' },
                 tile(app, 'playback', t('web_playback')),
                 tile(app, 'preview', t('game_preview')),

@@ -40,6 +40,7 @@ export interface HistoryClip {
 const MAX_RECENT = 10
 const MAX_AUTOSAVES = 20
 const MAX_CLIPS = 25
+const MAX_ON_DEVICE = 200
 
 const newest = <T extends { time: number }>(a: T[]) => a.sort((x, y) => y.time - x.time)
 const trim = async (store: 'recent' | 'autosaves', max: number) => {
@@ -82,6 +83,10 @@ export const library = {
         for (const k of await db.keys('music')) if (!used.has(k)) await db.del('music', k)
     },
 
+    /** Songs that are files on this device, because they were opened from one or downloaded. Only their ids. */
+    onDevice: async () => (await db.get<string[]>('kv', 'onDevice')) ?? [],
+    addOnDevice: async (id: string) => db.set('kv', 'onDevice', [id, ...(await library.onDevice()).filter((x) => x !== id)].slice(0, MAX_ON_DEVICE)),
+
     /** What the shared chart was like before each of the others came. */
     visits: async (room: string) => {
         const v = await db.get<Kept & { room: string }>('kv', 'visits')
@@ -107,6 +112,15 @@ const digest = async (b: Blob) => {
     let h = 2166136261
     for (const x of bytes) h = Math.imul(h ^ x, 16777619)
     return (h >>> 0).toString(36)
+}
+
+/** A file name for a song. Those from Sonolus only have a title, so the file itself has to say what it is. */
+export const songFileName = async (song: Blob, name: string) => {
+    if (/\.(mp3|ogg|opus|wav|flac|m4a|aac)$/i.test(name)) return name
+    const b = new Uint8Array(await song.slice(0, 12).arrayBuffer())
+    const head = String.fromCharCode(...b)
+    const type = head.startsWith('OggS') ? 'ogg' : head.startsWith('RIFF') ? 'wav' : head.startsWith('fLaC') ? 'flac' : head.slice(4, 8) === 'ftyp' ? 'm4a' : b[0] === 0xff && (b[1] & 0xf6) === 0xf0 ? 'aac' : 'mp3'
+    return `${name || 'song'}.${type}`
 }
 
 export const download = (blob: Blob, name: string) => {
