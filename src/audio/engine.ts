@@ -297,20 +297,25 @@ export class AudioEngine {
         this.hush()
         this.music = file ? await this.ctx.decodeAudioData(await file.arrayBuffer()) : undefined
     }
-    /** Loudness envelope for drawing. */
-    peaks(perSec = 200) {
+    /** How loud the left and right channel are over time, for drawing. Averages rather than peaks, as in MMW4A. */
+    loudness(perSec = 200) {
         if (!this.music) return
         const { sampleRate, length } = this.music
-        const channels = Array.from({ length: this.music.numberOfChannels }, (_, i) => this.music!.getChannelData(i))
         const size = sampleRate / perSec
-        const data = new Float32Array(Math.ceil(length / size))
-        for (let i = 0; i < data.length; i++) {
-            const end = Math.min(length, Math.floor((i + 1) * size))
-            let m = 0
-            for (const c of channels) for (let j = Math.floor(i * size); j < end; j += 2) m = Math.max(m, Math.abs(c[j]))
-            data[i] = m
+        const envelope = (channel: number) => {
+            const c = this.music!.getChannelData(channel)
+            const data = new Float32Array(Math.ceil(length / size))
+            for (let i = 0; i < data.length; i++) {
+                const end = Math.min(length, Math.floor((i + 1) * size))
+                let sum = 0
+                let n = 0
+                for (let j = Math.floor(i * size); j < end; j += 2, n++) sum += Math.abs(c[j])
+                data[i] = n ? sum / n : 0
+            }
+            return data
         }
-        return { data, perSec }
+        const left = envelope(0)
+        return { left, right: this.music.numberOfChannels > 1 ? envelope(1) : left, perSec }
     }
     /** Plays a stretch of the raw song, as the cutting tool needs it. */
     audition(from: number, to: number, fade: number, onEnd: () => void) {

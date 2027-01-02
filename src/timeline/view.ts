@@ -24,6 +24,8 @@ export interface Ghost {
 
 /** As in MMW4A, time passes evenly up the screen, and it is the tempo that puts beats closer together or further apart. */
 const PX_PER_SEC = 192
+/** How many lanes the waveform would reach to each side at full volume, as MMW4A has it at a common width. */
+const WAVE_LANES = 2.65
 export const [MIN_ZOOM, MAX_ZOOM] = [0.1, 8]
 /** The next full 10% from a zoom, for the wheel and the buttons. */
 export const zoomStep = (zoom: number, way: -1 | 1) => (way > 0 ? Math.floor(zoom * 10 + 1.001) : Math.ceil(zoom * 10 - 1.001)) / 10
@@ -56,7 +58,7 @@ export class TimelineView {
     ghost?: Ghost
     hover?: { tick: number; lane: number }
     backgroundUrl?: string
-    peaks?: { data: Float32Array; perSec: number }
+    loudness?: { left: Float32Array; right: Float32Array; perSec: number }
     /** The people this chart is being edited with. */
     others: { name: string; color: string; tick: number; sel: ReadonlySet<number> }[] = []
     playing = false
@@ -172,7 +174,7 @@ export class TimelineView {
     private get songEnd() {
         this.index()
         const { timing, score } = this.editor
-        return this.peaks ? timing.toTick(this.peaks.data.length / this.peaks.perSec + score.musicOffset / 1000) : 0
+        return this.loudness ? timing.toTick(this.loudness.left.length / this.loudness.perSec + score.musicOffset / 1000) : 0
     }
     /** The end of the song or the last note, whichever is later. */
     get last() {
@@ -399,7 +401,7 @@ export class TimelineView {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
         ctx.globalAlpha = 1
         this.drawBase()
-        if (settings.waveform && this.peaks) this.drawWaveform()
+        if (settings.waveform && this.loudness) this.drawWaveform()
         this.drawGrid()
 
         const from = this.tickAt(height + 80)
@@ -494,10 +496,10 @@ export class TimelineView {
 
     private drawWaveform() {
         const { ctx, height } = this
-        const { data, perSec } = this.peaks!
+        const { left, right, perSec } = this.loudness!
         const offset = this.editor.score.musicOffset / 1000
         const { center, pxPerSec } = this
-        const half = (this.laneWidth * 9) / 2
+        const full = this.laneWidth * WAVE_LANES
         ctx.globalAlpha = settings.waveformOpacity
         ctx.fillStyle = settings.colors.waveform
         const top = this.scrollSec + this.anchorY / pxPerSec - offset
@@ -505,10 +507,18 @@ export class TimelineView {
         let i0 = at(height)
         for (let y = height - 1; y >= 0; y--) {
             const i1 = at(y)
-            let peak = 0
-            for (let i = Math.max(0, i0); i <= i1 && i < data.length; i++) peak = Math.max(peak, data[i])
-            if (peak > 0.003) ctx.fillRect(center - half * peak, y, half * 2 * peak, 1)
+            const from = Math.max(0, Math.min(i0 + 1, i1))
+            const to = Math.min(i1, left.length - 1)
             i0 = i1
+            if (to < from) continue
+            let [l, r] = [0, 0]
+            for (let i = from; i <= to; i++) {
+                l += left[i]
+                r += right[i]
+            }
+            // Silence still leaves a thin line, so one can see where the song begins
+            const [wl, wr] = [l, r].map((sum) => Math.max(0.5, (full * sum) / (to - from + 1)))
+            ctx.fillRect(center - wl, y, wl + wr, 1)
         }
         ctx.globalAlpha = 1
     }

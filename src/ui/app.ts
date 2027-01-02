@@ -1224,7 +1224,7 @@ export class App {
     private async setSong(f: Blob | undefined) {
         this.pause()
         await this.audio.setMusic(f)
-        this.view.peaks = this.audio.peaks()
+        this.view.loudness = this.audio.loudness()
         this.view.invalidate()
         this.refreshBar()
     }
