@@ -115,6 +115,17 @@ const beatOf = (app: App, tick: number) => {
 }
 
 const tile = (app: App, id: PanelId, label: string) => button(label, () => app.openPanel(id))
+/** A setting as a small button. What it does in full is in its tooltip. */
+const toggle = (k: 'waveform' | 'hearSong' | 'simlines' | 'hitboxes' | 'overlapGlow', label: string, full: string) => {
+    const b = button(label, () => {
+        settings[k] = !settings[k]
+        show()
+    }, 'toggle')
+    b.title = full
+    const show = () => b.setAttribute('aria-pressed', String(settings[k]))
+    show()
+    return b
+}
 const pasteClip = (app: App) => (clip: Clip) => {
     app.editor.startPaste(false, clip)
     if (settings.portrait) app.closePanel()
@@ -330,6 +341,13 @@ export const PANELS: Record<PanelId, Panel> = {
                 tile(app, 'comments', t('web_comments')),
                 tile(app, 'export', t('web_export_video')),
                 button(t('web_screenshot'), () => void app.screenshot())),
+            heading(t('timeline')),
+            h('div', { className: 'toggles' },
+                toggle('waveform', t('web_tg_waveform'), t('draw_waveform')),
+                toggle('simlines', t('web_tg_simlines'), t('web_simlines')),
+                toggle('overlapGlow', t('web_tg_overlaps'), t('draw_note_overlap_glow')),
+                toggle('hitboxes', t('web_tg_hitboxes'), t('draw_hitboxes')),
+                toggle('hearSong', t('web_tg_hear'), t('web_hear'))),
         ],
     },
     chart: {
@@ -568,12 +586,6 @@ export const PANELS: Record<PanelId, Panel> = {
                 field(t('notes_height'), slider(settings.noteSize, 0.6, 1.8, 0.05, setting('noteSize'))),
                 field(t('web_lane_extension'), number(settings.laneExtension, (v) => (setting('laneExtension')(Math.round(v)), app.layout()), { min: 2, max: 4, step: 1 })),
                 field(t('web_gutter'), select([['left', t('left')], ['right', t('right')], ['both', t('web_both')]] as const, settings.gutters, (v) => (setting('gutters')(v), app.layout()))),
-                check(t('draw_waveform'), settings.waveform, setting('waveform')),
-                check(t('web_hear'), settings.hearSong, setting('hearSong')),
-                check(t('web_simlines'), settings.simlines, setting('simlines')),
-                check(t('show_step_outlines'), settings.stepOutlines, setting('stepOutlines')),
-                check(t('draw_hitboxes'), settings.hitboxes, setting('hitboxes')),
-                check(t('draw_note_overlap_glow'), settings.overlapGlow, setting('overlapGlow')),
                 heading(t('background')),
                 check(t('draw_background'), settings.background, setting('background')),
                 field(t('background_image'), button(t('web_choose_file'), () => void pickFile('image/*').then((f) => f && app.setBackground('timeline', f)))),

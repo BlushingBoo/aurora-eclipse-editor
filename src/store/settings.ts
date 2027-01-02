@@ -44,7 +44,6 @@ const defaults = {
     pinchZoom: true,
     noteSize: 1,
     waveform: true,
-    stepOutlines: true,
     hitboxes: false,
     overlapGlow: true,
     simlines: true,

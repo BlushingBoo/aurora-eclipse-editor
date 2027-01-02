@@ -688,7 +688,7 @@ export class TimelineView {
 
         if (o.kind === 'note') {
             if (o.step === 'skip') {
-                if (settings.stepOutlines) this.put('timeline_hold_step_skipped', x, y, size)
+                this.put('timeline_hold_step_skipped', x, y, size)
                 x = this.x(this.outlineLane(o))
             }
             if (settings.hitboxes && this.editor.sel.has(o.id) && o.step !== 'hidden') this.drawHitbox(o, x)

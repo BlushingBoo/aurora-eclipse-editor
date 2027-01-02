@@ -92,7 +92,8 @@ export const library = {
     presets: async () => (await db.get<Preset[]>('kv', 'presets')) ?? [],
     setPresets: (p: Preset[]) => db.set('kv', 'presets', p),
     addPreset: async (name: string, clip: Clip) => library.setPresets([...(await library.presets()), { id: String(Date.now()), name, clip }]),
-    clips: async () => (await db.get<HistoryClip[]>('kv', 'clips')) ?? [],
+    /** Pinned ones first, then the latest. */
+    clips: async () => newest((await db.get<HistoryClip[]>('kv', 'clips')) ?? []).sort((a, b) => +b.pinned - +a.pinned),
     setClips: (c: HistoryClip[]) => db.set('kv', 'clips', c),
     addClip: async (clip: Clip, picture?: Blob) => {
         const all = [{ time: Date.now(), pinned: false, clip, picture }, ...(await library.clips())]
